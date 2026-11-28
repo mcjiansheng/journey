@@ -1,5 +1,6 @@
 package wang.jscloud.journey
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.os.SystemClock
 import android.util.AtomicFile
@@ -24,11 +25,37 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         )
     val api = JourneyApi(BuildConfig.BASE_URL, cookies)
     private val mutex = Mutex()
-    private var foreground = true
+    @Volatile private var foreground = true
+
+    /** Live updates of the open trip (EventStream.kt); B1 and B8 subscribe here. */
+    val events = TripEvents()
+    private val changes = ChangeQueue()
+    private val stream =
+        TripEventStream(
+            api.client,
+            BuildConfig.BASE_URL,
+            viewModelScope,
+            object : TripEventStream.Listener {
+                override fun onEvent(tripId: String, event: ServerSentEvent) = tripEvent(tripId, event)
+
+                // Like sync.js, a refused stream or `revoked` re-reads the trip; refreshCurrent leaves it on 403/404/410.
+                override fun onRefused(tripId: String, status: Int) = launch {
+                    if (this@JourneyStore.tripId == tripId) reread()
+                }
+            },
+            log = ::trace,
+        )
+
+    // Debug builds trace the live stream in logcat (tag JourneyEvents) for acceptance checks.
+    @SuppressLint("LogNotTimber")
+    private fun trace(message: String) {
+        if (BuildConfig.DEBUG) android.util.Log.i("JourneyEvents", message)
+    }
 
     fun setForeground(value: Boolean) {
         val resumed = !foreground && value
         foreground = value
+        syncStream()
         if (!value) {
             launch { saveContext() }
         } else if (resumed && ready && user != null && !sessionExpired) {
@@ -96,7 +123,9 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
                     this@JourneyStore.launch {
                         ensureSession()
                         sync()
-                        if (tripId == null) refreshTrips() else refreshCurrent()
+                        // The live stream re-reads on every change; polling stays as its fallback.
+                        val id = tripId
+                        if (id == null) refreshTrips() else if (!stream.isLive(id)) refreshCurrent()
                     }
             }
         }
@@ -185,6 +214,8 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
                     if (e is ApiFailure && e.status == 401) sessionExpired = true
                     error = e.message ?: "操作失败"
                     status = if (e is ApiFailure && e.code == "NETWORK") "离线" else "需要处理"
+                } finally {
+                    syncStream()
                 }
             }
         }
@@ -295,8 +326,73 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
             status = if (pending.isEmpty()) "已同步" else "有待上传修改"
         } catch (e: ApiFailure) {
             if (e.status == 401) status = "请重新登录"
+            if (e.status == 403 || e.status == 404 || e.status == 410)
+                closeTrip(id, purged = e.status == 410 || e.code == "TRIP_PURGED")
             throw e
         }
+    }
+
+    /**
+     * Port of accessFailure in sync.js: a trip that can no longer be read leaves the list and, if
+     * open, closes. Only a purged trip also drops its local copy and queued changes.
+     */
+    private fun closeTrip(id: String, purged: Boolean) {
+        if (purged) {
+            account.o("snapshots").remove(id)
+            account.o("contexts").remove(id)
+            account.o("drafts").remove(id)
+            pending = pending.filter { it.s("tripId") != id }
+        }
+        trips = trips.filter { it.s("id") != id }
+        if (tripId == id) {
+            tripId = null
+            snapshot = null
+        }
+        persist()
+    }
+
+    /** Keeps one live stream for the open trip while the app is in the foreground. */
+    private fun syncStream() {
+        val id = tripId
+        if (foreground && id != null && user != null && !sessionExpired) stream.connect(id)
+        else stream.disconnect()
+    }
+
+    private fun tripEvent(id: String, event: ServerSentEvent) {
+        if (id != tripId) return
+        when (event.type) {
+            "change" -> {
+                val change = TripChange.parse(event.data) ?: return
+                trace("notice $change")
+                events.change(id, change)
+                // Re-read only past the stored snapshot, through the same refreshCurrent as polling.
+                if (changes.offer(id, change))
+                    launch {
+                        val latest = changes.take(id) ?: return@launch
+                        val stored = account.o("snapshots").optJSONObject(id)
+                        if (tripId != id || !latest.isNewerThan(stored)) return@launch
+                        trace("reread for $latest")
+                        reread()
+                    }
+            }
+            "presence" ->
+                runCatching { JSONObject(event.data) }.getOrNull()?.let { events.presence(id, it) }
+        }
+    }
+
+    /** A stream-triggered re-read; as in sync.js a lost connection is a state, not an error. */
+    private suspend fun reread() {
+        try {
+            refreshCurrent()
+        } catch (e: ApiFailure) {
+            if (e.code != "NETWORK") throw e
+            status = "离线"
+        }
+    }
+
+    override fun onCleared() {
+        stream.disconnect()
+        super.onCleared()
     }
 
     private fun storeSnapshot(id: String, s: JSONObject) {

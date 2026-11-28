@@ -31,7 +31,7 @@ JSON 请求/响应；错误 {error:{code,message,details?}}。Cookie HttpOnly �
 - reschedule 操作 objectId=tripId，patch={startDate,dayCount,moves:[{activityId,dayId?,date?,ordinal?}]}；事务中建/复用计划日，保留未选活动原日期/时间；缩短范围不删对象。具体实现可补充合同，但先通知协调者。
 - PATCH /api/trips/:id/members/:userId {isAdmin?,canInvite?}，DELETE 同 URL 移除，POST /api/trips/:id/leave {confirmPurge:boolean} -> {purged:boolean}；PATCH /api/trips/:id/team {teamMode}；POST /api/trips/:id/archive {archived:boolean} 是本人旅程列表整理。
 - POST /api/trips/:id/invites {expiresInHours} -> {id,code,url,expiresAt}；GET 同 URL -> {invites:[{id,issuedBy,expiresAt,revokedAt}]}；DELETE /api/trips/:id/invites/:inviteId；GET /api/invites/:code 仅最小预览 {name,teamMode}；POST /api/invites/accept {code} -> Snapshot。
-- GET /api/trips/:id/events 是 SSE，只推 event:change / data:{cursor,epoch}，变更时客户端重读快照；连接立即发当前游标避免读取订阅间隙。授权变化立即关闭并发 event:revoked，周期复查会话。
+- GET /api/trips/:id/events 是 SSE：event:change / data:{cursor,epoch}，连接立即发当前游标避免读取订阅间隙，之后每次变更推送；客户端在 epoch 更高、或 epoch 相同且 cursor 大于本地快照时重读快照。另推白板 event:presence（见上）。会话失效、退出登录或被移出旅程时立即发 event:revoked / data:{} 并关闭；每 15 秒发注释行 `: heartbeat` 并复查会话与成员身份。
 - PUT /api/navigation {lastTripId?,tripId?,context?} -> {ok:true}，context 账号隔离，包含 page/dayId/scroll/selection/draft/map。
 - 地图安全代理 /_AMapService/*，服务端注入 jscode，限定高德域名与路径并鉴权限流。前端通过 SDK 插件搜索/逆编码/路线，不能输出安全密钥；/api/config 只暴露公开 JS key。
 
