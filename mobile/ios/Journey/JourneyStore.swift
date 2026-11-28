@@ -5,7 +5,9 @@ import SwiftUI
 @MainActor final class JourneyStore: ObservableObject {
   @Published var user: JSON = .null
   @Published var cache = AccountCache()
-  @Published var selectedTrip: String?
+  @Published var selectedTrip: String? {
+    didSet { if selectedTrip != oldValue { updateLiveUpdates() } }
+  }
   @Published var error: String?
   @Published var undoDeletion: JSON?
   private var undoTrip = ""
@@ -16,7 +18,9 @@ import SwiftUI
   @Published private(set) var savingAppearance = false
   @Published var recoveryBusy = false
   @Published var loadedTrips = false
-  @Published var sessionExpired = false
+  @Published var sessionExpired = false {
+    didSet { if sessionExpired != oldValue { updateLiveUpdates() } }
+  }
   @Published var baseURL: String
   private var csrf = ""
   private var lease: TimeLease?
@@ -26,8 +30,12 @@ import SwiftUI
   private let session: URLSession
   private let storageDirectory: URL?
   private var pollTask: Task<Void, Never>?
+  /// Server-sent events for the open trip (EventStream.swift).
+  lazy var live = LiveUpdates(session: session)
   private var accountID = ""
   private var storageFailure: String?
+  /// The open board's items (BoardStore.swift); boards themselves are in the snapshot.
+  lazy var boards = BoardStore(journey: self)
   var snapshot: JSON {
     guard let id = selectedTrip, let snap = cache.snapshots[id] else { return .null }
     return SnapshotProjection.apply(
@@ -224,10 +232,7 @@ import SwiftUI
   func open(_ id: String) async throws {
     selectedTrip = id
     if cache.snapshots[id] != nil { status = "正在更新…" }
-    let r = try await api("/api/trips/\(id)")
-    accept(r)
-    try persist()
-    status = cache.queue.isEmpty ? "已同步" : "有修改等待同步"
+    try await rereadTrip(id)
     _ = try? await api("/api/navigation", method: "PUT", body: .object(["lastTripId": .string(id)]))
   }
   func refresh() async throws {
@@ -235,10 +240,7 @@ import SwiftUI
       try await refreshTrips()
       return
     }
-    let r = try await api("/api/trips/\(id)")
-    accept(r)
-    try persist()
-    status = cache.queue.isEmpty ? "已同步" : "有修改等待同步"
+    try await rereadTrip(id)
   }
   func create(_ body: JSON) async throws {
     let r = try await api("/api/trips", method: "POST", body: body)
@@ -345,16 +347,20 @@ import SwiftUI
       do {
         let r = try await api("/api/trips/\(op.tripID)/operations", method: "POST", body: op.body)
         guard captured == epoch else { return }
-        guard r["receipt"]["operationId"].string == op.id, r["snapshot"]["trip"].id == op.tripID,
-          !r["snapshot"]["objects"].isNull
+        // Board item operations are answered with the receipt only; the items are read
+        // back through the board's incremental endpoint.
+        let boardItem = op.body["objectType"].string == "boardItem"
+        let snapshotFits = r["snapshot"]["trip"].id == op.tripID && !r["snapshot"]["objects"].isNull
+        guard r["receipt"]["operationId"].string == op.id, boardItem || snapshotFits
         else { throw APIError(message: "服务器回复未能确认，保留修改等待重试", code: "RECEIPT_UNKNOWN") }
         let previous = cache
-        accept(r["snapshot"])
+        if snapshotFits { accept(r["snapshot"]) }
         cache.queue.removeAll { $0.id == op.id }
         do { try persist() } catch {
           cache = previous
           throw error
         }
+        if boardItem { boards.operationAccepted(tripID: op.tripID) }
         status = cache.queue.isEmpty ? "已同步" : "正在上传…"
       } catch {
         guard captured == epoch else { return }
@@ -435,6 +441,7 @@ import SwiftUI
       cache = old
       throw error
     }
+    boards.queueDiscarded(tripID: tripID)
   }
   func draft(_ key: String) -> JSON { cache.drafts[key] ?? .null }
   func setDraft(_ key: String, _ value: JSON) throws {
@@ -529,7 +536,7 @@ import SwiftUI
         try await renewLease()
       }
       await flush()
-      try await refresh()
+      if pollShouldRefresh { try await refresh() }
     } catch { status = "暂时离线" }
   }
   func startPolling() {
@@ -551,6 +558,11 @@ import SwiftUI
     pollTask?.cancel()
     pollTask = nil
   }
+  /// Board item caches of the signed-in account, beside its account cache.
+  func boardCacheDirectory() -> URL? {
+    accountID.isEmpty
+      ? nil : cacheURL(for: accountID).deletingPathExtension().appendingPathExtension("boards")
+  }
   private var cacheURL: URL { cacheURL(for: accountID) }
   private func cacheURL(for owner: String) -> URL {
     let originKey = Data(baseURL.utf8).base64EncodedString().replacingOccurrences(
@@ -569,7 +581,7 @@ import SwiftUI
       throw APIError(message: "本机保存的修改读取失败：\(error.localizedDescription)", code: "LOCAL_STORAGE")
     }
   }
-  private func persist() throws {
+  func persist() throws {
     if let failure = storageFailure {
       throw APIError(message: "本机保存的修改无法读取：" + failure, code: "LOCAL_STORAGE")
     }
