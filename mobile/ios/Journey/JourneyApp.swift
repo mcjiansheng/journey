@@ -434,19 +434,23 @@ struct JoinView: View {
   @Environment(\.dismiss) var dismiss
   @State private var input = ""
   @State private var preview: JSON = .null
-  var code: String {
-    let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    if let u = URLComponents(string: t), u.host != nil {
-      return u.queryItems?.first { $0.name == "invite" }?.value ?? u.path.split(separator: "/").last
-        .map(String.init) ?? t
-    }
-    return t
-  }
+  @State private var scanning = false
+  @State private var scanError: String?
+  var code: String { InviteCode.parse(input) ?? "" }
   var body: some View {
     NavigationStack {
       JourneyForm {
         TextField("邀请编码或链接", text: $input).textInputAutocapitalization(.never)
           .autocorrectionDisabled().onChange(of: input) { _, _ in preview = .null }
+          .accessibilityIdentifier("invite.input")
+        Button {
+          Task {
+            if let message = await InviteScannerAccess.unavailableMessage() { scanError = message }
+            else { scanning = true }
+          }
+        } label: {
+          Label("扫描邀请二维码", systemImage: "qrcode.viewfinder")
+        }.accessibilityIdentifier("invite.scan")
         if !preview.isNull {
           Section {
             Text(preview["name"].string).font(.title2)
@@ -456,19 +460,30 @@ struct JoinView: View {
         Button(preview.isNull ? "查看旅程" : "确认加入") {
           store.perform {
             if preview.isNull {
-              preview = try await store.api(
-                "/api/invites/\(code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code)"
-              )
+              preview = try await store.api("/api/invites/\(InviteCode.pathComponent(code))")
             } else {
               try await store.join(code)
               dismiss()
             }
           }
-        }.disabled(code.isEmpty || store.busy)
+        }.disabled(code.isEmpty || store.busy).accessibilityIdentifier("invite.submit")
       }.navigationTitle("加入旅程").toolbar { Button("取消") { dismiss() } }
-    }
+    }.sheet(isPresented: $scanning) {
+      InviteScannerView(
+        onCode: { value in
+          input = InviteCode.parse(value) ?? ""
+          preview = .null
+          scanning = false
+        },
+        onError: { message in scanning = false; scanError = message })
+    }.alert("无法扫码", isPresented: Binding(
+      get: { scanError != nil }, set: { if !$0 { scanError = nil } })
+    ) {
+      Button("好") { scanError = nil }
+    } message: { Text(scanError ?? "") }
   }
 }
+
 struct WorkspaceView: View {
   @Environment(\.journeyPalette) private var palette
   @EnvironmentObject var store: JourneyStore

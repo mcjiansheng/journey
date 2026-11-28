@@ -270,8 +270,13 @@ struct TeamView: View {
               await reload()
             }
           }
+          .accessibilityIdentifier("invite.generate")
           if !invite.isNull {
+            InviteQRCodeView(url: invite["url"].string, tripName: store.trip["name"].string)
             Text(invite["code"].string).font(.title2.monospaced()).textSelection(.enabled)
+              .accessibilityIdentifier("invite.code")
+            Text(invite["url"].string).font(.caption).textSelection(.enabled)
+              .accessibilityIdentifier("invite.url")
             if let url = URL(string: invite["url"].string) { ShareLink("分享邀请", item: url) }
             Text(
               "有效至 " + Date(timeIntervalSince1970: invite["expiresAt"].number / 1000).formatted()

@@ -23,6 +23,7 @@ import * as geo from '../../app/src/board-geometry.js';
 import * as widgets from '../../app/src/board-widgets.js';
 import * as domain from '../../app/src/domain.js';
 import * as expenses from '../../app/src/expenses.js';
+import * as placeInformation from '../../app/src/place-information.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(here, '..', 'fixtures');
@@ -757,12 +758,67 @@ function itineraryFixture() {
   };
 }
 
+function placeInformationFixture() {
+  const r = recorder(placeInformation, 'app/src/place-information.js');
+  for (const value of [
+    '', null, [], {}, 42,
+    'javascript:alert(1)', 'data:image/png;base64,a', '//example.com', '/place/1',
+    'https://user:password@example.com', 'https://user@example.com',
+    'http://', 'https://[broken', 'https://example.com:99999',
+    ' https://example.com/info ', 'HTTPS://EXAMPLE.COM:443/a/../place?q=南京',
+    'http://example.com:80', 'https://example.com', 'https://example.com/?q=a b',
+    'https://例子.测试/地点', 'https://example.com/#详情',
+    'https://example.com\\foo', 'https://EXAMPLE.com/%2e%2e/x',
+    'https://example.com/a/%2E./b', 'https://example.com/a/%2e',
+    'https://example.com/a//../b', 'https://example.com/a/..',
+    'https://example.com/a\\b?q=a\\b#c\\d',
+    'https://user:password@example.com\\foo',
+    'https://127.1', 'https://2130706433', 'https://0x7f.1',
+    'https://0177.1', 'https://127.1.',
+  ]) r.call('safePlaceUrl', value);
+  for (const value of [
+    {},
+    { type: [], photos: [], tel: [], website: [] },
+    {
+      id: 'B00190BBCZ', type: '风景名胜;风景名胜;国家级景点', tel: '025-83614286',
+      website: [], open_time: '24小时营业', opentime2: '周一至周日 00:00-24:00',
+      photos: [{ title: ' 夏季 ', url: 'http://store.is.autonavi.com/showpic/example' }],
+      rating: '4.8',
+    },
+    {
+      id: 'a/b ?南京', type: ' 餐饮服务 ; ; 餐厅 ; ', tel: '400-123-4567;025-12345678',
+      website: 'https://example.com', photos: [null, {}, { url: 'javascript:alert(1)' }],
+      scenic: { intro: ' 景区简介 ', opentime: '09:00–17:00', photos: [{ url: 'https://example.com/photo.jpg', title: '景区' }] },
+    },
+    { tel: '请到现场咨询', cinema: { openingtime: '10:00–22:00' } },
+    { tel: ' +86 (025) 1234-5678；400-123-4567 ' },
+    { tel: '123，456', dining: { opentime: ' 每天营业 ', intro: ' 餐厅简介 ' } },
+    { tel: '12', hotel: { openingtime: '全天', photos: [{ url: 'http://img.amap.com/hotel.png' }] } },
+    { tel: '1234567890123456789012345678901' },
+    { tel: '123456789012345678901234567890123' },
+    { scenic: {}, dining: { intro: '按第一个详情对象', opentime: '不会读取' } },
+    { scenic: [], dining: { intro: '数组也先选中' } },
+    { photos: [{ url: 'http://example.com/photo.jpg' }] },
+    { photos: [{ url: 'https://example.com/photo.jpg?q=a\\b#c\\d' }] },
+    { photos: [{ url: 'http://img.amap.com:443/photo.jpg?q=a\\b#c\\d' }] },
+    { photos: [{ url: 'https://img.amap.com/photo.jpg?q=a\\b#c\\d' }] },
+    { photos: [{ url: 'http://img.amap.com/a/%2e%2e/photo.jpg' }], website: 'https://example.com\\park' },
+    { photos: [{ url: 'http://autonavi.com.evil.test/photo.jpg' }] },
+    { photos: [{ url: 'https://name:secret@example.com/p.jpg' }, { url: 'http://autonavi.com/p.jpg' }] },
+    { open_time: '第二顺位', scenic: { opentime: '第三顺位', openingtime: '第四顺位' } },
+    { opentime2: [], open_time: '', scenic: { opentime: ' ', openingtime: '第四顺位' } },
+    { website: 'https://user:password@example.com', id: "!~*'()_-%" },
+  ]) r.call('normalizePlaceInformation', value);
+  return { ...header(['app/src/place-information.js']), cases: r.cases };
+}
+
 // ---------------------------------------------------------------------------
 const files = {
   'rich-text.json': richTextFixture(),
   'board-geometry.json': boardGeometryFixture(),
   'board-widgets.json': boardWidgetsFixture(),
   'itinerary.json': itineraryFixture(),
+  'place-information.json': placeInformationFixture(),
 };
 
 const check = process.argv.includes('--check');

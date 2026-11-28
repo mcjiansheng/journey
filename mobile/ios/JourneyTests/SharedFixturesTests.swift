@@ -8,7 +8,7 @@ import XCTest
 /// Each later work package ports a web function and adds a test here that replays
 /// `Fixtures.cases(file, "<fn>")` through the port and checks it with `Fixtures.same`.
 enum Fixtures {
-  static let files = ["rich-text", "board-geometry", "board-widgets", "itinerary"]
+  static let files = ["rich-text", "board-geometry", "board-widgets", "itinerary", "place-information"]
 
   static func load(_ name: String) throws -> JSON {
     let url = try XCTUnwrap(

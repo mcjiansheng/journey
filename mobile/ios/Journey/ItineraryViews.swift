@@ -5,20 +5,41 @@ struct ItineraryView: View {
   @State private var highlighted = ""
   @State private var swapping = false
   @Environment(\.journeyPalette) private var palette
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.scenePhase) private var scenePhase
   @EnvironmentObject var store: JourneyStore
   @State private var dayID = ""
+  @State private var now = Date()
   @State private var editing: JSON?
   @State private var adding = false
   @State private var routeSelection: RouteSelection?
   @State private var editMode: EditMode = .inactive
   var activities: [JSON] { ActivityOrder.ordered(store.objects, dayID: dayID) }
   var body: some View {
+    let days = store.days
+    let current = days.first { $0.id == dayID }
+    let activities = self.activities
+    let dayFocus = ItineraryDayFocus(
+      days: days, current: current, activities: activities,
+      timezone: store.trip["timezone"].string, now: now)
     ScrollViewReader { scroll in
     JourneyList {
       Section(store.trip["name"].string) {
         Picker("计划日", selection: $dayID) {
-          ForEach(store.days) { day in Text(dayTitle(day, trip: store.trip)).tag(day.id) }
-        }.pickerStyle(.menu)
+          ForEach(days) { day in
+            let today = day.id == dayFocus.today?.id ? " · 今天" : ""
+            Text(dayTitle(day, trip: store.trip) + today).tag(day.id)
+          }
+        }.pickerStyle(.menu).accessibilityIdentifier("itinerary.dayPicker")
+        if editMode != .active, let today = dayFocus.today, today.id != dayID {
+          Button("回到今天", systemImage: "location") { dayID = today.id }
+            .accessibilityIdentifier("itinerary.today")
+        }
+        if editMode != .active, let next = dayFocus.nextActivity {
+          Button("下一项 \(next["payload"]["time"]["start"].string)", systemImage: "arrow.down.to.line") {
+            withAnimation(reduceMotion ? nil : .default) { scroll.scrollTo(next.id, anchor: .center) }
+          }.accessibilityIdentifier("itinerary.next")
+        }
       }
       if store.trip["state"].string == "deleted" {
         Section {
@@ -56,6 +77,9 @@ struct ItineraryView: View {
                       .joined(separator: " – ")
                     : p["time"]["period"].string.isEmpty ? "时间灵活" : p["time"]["period"].string
                 ).font(.caption).foregroundStyle(palette.accent)
+                if editMode != .active && activity.id == dayFocus.nextActivity?.id {
+                  Text("下一项").font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
+                }
                 Text(p["title"].string).lineLimit(editMode == .active ? 1 : nil).font(.headline).foregroundStyle(palette.text)
                 let placeName = p["place"]["name"].string
                 let trimmedPlace = placeName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -123,7 +147,15 @@ struct ItineraryView: View {
       }
       ToolbarItem(placement: .topBarTrailing) {
         if editMode == .active { Button("完成") { editMode = .inactive } }
-        else { Menu { Button("调整顺序") { editMode = .active }; Button("与另一天交换") { swapping = true } } label: { Image(systemName: "ellipsis.circle") } }
+        else {
+          Menu {
+            Button("调整顺序") { editMode = .active }
+            Button("与另一天交换") { swapping = true }
+            if let current { ItineraryDayDeletion(day: current) }
+          } label: {
+            Image(systemName: "ellipsis.circle")
+          }.accessibilityLabel("当天操作").accessibilityIdentifier("itinerary.dayActions")
+        }
       }
       ToolbarItem(placement: .topBarTrailing) {
         Button {
@@ -134,7 +166,15 @@ struct ItineraryView: View {
       }
     }.sheet(item: $routeSelection) { selection in
       RouteEditor(object: selection.object, from: selection.from, to: selection.to)
-    }.environment(\.editMode, $editMode).onAppear { selectDay() }.onChange(of: store.days.map(\.id))
+    }.environment(\.editMode, $editMode).onAppear { selectDay(); now = Date() }
+      .task {
+        while !Task.isCancelled {
+          do { try await Task.sleep(for: .seconds(60)) } catch { break }
+          now = Date()
+        }
+      }
+      .onChange(of: scenePhase) { _, phase in if phase == .active { now = Date() } }
+      .onChange(of: days.map(\.id))
     { _, _ in selectDay() }.sheet(
       isPresented: $adding
     ) { ActivityEditor(dayID: dayID) }.sheet(item: $editing) {

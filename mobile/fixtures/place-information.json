@@ -1,0 +1,769 @@
+{
+  "$comment": "由 mobile/tools/generate-fixtures.mjs 从网页端代码生成，不要手改。网页端函数改动后重新运行该脚本。",
+  "sources": [
+    "app/src/place-information.js"
+  ],
+  "cases": [
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        ""
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        null
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        []
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        {}
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        42
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "javascript:alert(1)"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "data:image/png;base64,a"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "//example.com"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "/place/1"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://user:password@example.com"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://user@example.com"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "http://"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://[broken"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com:99999"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        " https://example.com/info "
+      ],
+      "result": "https://example.com/info"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "HTTPS://EXAMPLE.COM:443/a/../place?q=南京"
+      ],
+      "result": "https://example.com/place?q=%E5%8D%97%E4%BA%AC"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "http://example.com:80"
+      ],
+      "result": "http://example.com/"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com"
+      ],
+      "result": "https://example.com/"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com/?q=a b"
+      ],
+      "result": "https://example.com/?q=a%20b"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://例子.测试/地点"
+      ],
+      "result": "https://xn--fsqu00a.xn--0zwm56d/%E5%9C%B0%E7%82%B9"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com/#详情"
+      ],
+      "result": "https://example.com/#%E8%AF%A6%E6%83%85"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com\\foo"
+      ],
+      "result": "https://example.com/foo"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://EXAMPLE.com/%2e%2e/x"
+      ],
+      "result": "https://example.com/x"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com/a/%2E./b"
+      ],
+      "result": "https://example.com/b"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com/a/%2e"
+      ],
+      "result": "https://example.com/a/"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com/a//../b"
+      ],
+      "result": "https://example.com/a/b"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com/a/.."
+      ],
+      "result": "https://example.com/"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://example.com/a\\b?q=a\\b#c\\d"
+      ],
+      "result": "https://example.com/a/b?q=a\\b#c\\d"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://user:password@example.com\\foo"
+      ],
+      "result": ""
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://127.1"
+      ],
+      "result": "https://127.0.0.1/"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://2130706433"
+      ],
+      "result": "https://127.0.0.1/"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://0x7f.1"
+      ],
+      "result": "https://127.0.0.1/"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://0177.1"
+      ],
+      "result": "https://127.0.0.1/"
+    },
+    {
+      "fn": "safePlaceUrl",
+      "args": [
+        "https://127.1."
+      ],
+      "result": "https://127.0.0.1/"
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {}
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "type": [],
+          "photos": [],
+          "tel": [],
+          "website": []
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "id": "B00190BBCZ",
+          "type": "风景名胜;风景名胜;国家级景点",
+          "tel": "025-83614286",
+          "website": [],
+          "open_time": "24小时营业",
+          "opentime2": "周一至周日 00:00-24:00",
+          "photos": [
+            {
+              "title": " 夏季 ",
+              "url": "http://store.is.autonavi.com/showpic/example"
+            }
+          ],
+          "rating": "4.8"
+        }
+      ],
+      "result": {
+        "type": "国家级景点",
+        "photo": {
+          "url": "https://store.is.autonavi.com/showpic/example",
+          "title": "夏季"
+        },
+        "openingHours": "周一至周日 00:00-24:00",
+        "telephone": "025-83614286",
+        "telephoneUrl": "tel:02583614286",
+        "website": "",
+        "introduction": "",
+        "detailUrl": "https://www.amap.com/place/B00190BBCZ"
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "id": "a/b ?南京",
+          "type": " 餐饮服务 ; ; 餐厅 ; ",
+          "tel": "400-123-4567;025-12345678",
+          "website": "https://example.com",
+          "photos": [
+            null,
+            {},
+            {
+              "url": "javascript:alert(1)"
+            }
+          ],
+          "scenic": {
+            "intro": " 景区简介 ",
+            "opentime": "09:00–17:00",
+            "photos": [
+              {
+                "url": "https://example.com/photo.jpg",
+                "title": "景区"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": "餐厅",
+        "photo": {
+          "url": "https://example.com/photo.jpg",
+          "title": "景区"
+        },
+        "openingHours": "09:00–17:00",
+        "telephone": "400-123-4567;025-12345678",
+        "telephoneUrl": "tel:4001234567",
+        "website": "https://example.com/",
+        "introduction": "景区简介",
+        "detailUrl": "https://www.amap.com/place/a%2Fb%20%3F%E5%8D%97%E4%BA%AC"
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "tel": "请到现场咨询",
+          "cinema": {
+            "openingtime": "10:00–22:00"
+          }
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "10:00–22:00",
+        "telephone": "请到现场咨询",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "tel": " +86 (025) 1234-5678；400-123-4567 "
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "",
+        "telephone": "+86 (025) 1234-5678；400-123-4567",
+        "telephoneUrl": "tel:+8602512345678",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "tel": "123，456",
+          "dining": {
+            "opentime": " 每天营业 ",
+            "intro": " 餐厅简介 "
+          }
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "每天营业",
+        "telephone": "123，456",
+        "telephoneUrl": "tel:123",
+        "website": "",
+        "introduction": "餐厅简介",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "tel": "12",
+          "hotel": {
+            "openingtime": "全天",
+            "photos": [
+              {
+                "url": "http://img.amap.com/hotel.png"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": {
+          "url": "https://img.amap.com/hotel.png",
+          "title": ""
+        },
+        "openingHours": "全天",
+        "telephone": "12",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "tel": "1234567890123456789012345678901"
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "",
+        "telephone": "1234567890123456789012345678901",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "tel": "123456789012345678901234567890123"
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "",
+        "telephone": "123456789012345678901234567890123",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "scenic": {},
+          "dining": {
+            "intro": "按第一个详情对象",
+            "opentime": "不会读取"
+          }
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "scenic": [],
+          "dining": {
+            "intro": "数组也先选中"
+          }
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "photos": [
+            {
+              "url": "http://example.com/photo.jpg"
+            }
+          ]
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": {
+          "url": "http://example.com/photo.jpg",
+          "title": ""
+        },
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "photos": [
+            {
+              "url": "https://example.com/photo.jpg?q=a\\b#c\\d"
+            }
+          ]
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": {
+          "url": "https://example.com/photo.jpg?q=a\\b#c\\d",
+          "title": ""
+        },
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "photos": [
+            {
+              "url": "http://img.amap.com:443/photo.jpg?q=a\\b#c\\d"
+            }
+          ]
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": {
+          "url": "https://img.amap.com/photo.jpg?q=a\\b#c\\d",
+          "title": ""
+        },
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "photos": [
+            {
+              "url": "https://img.amap.com/photo.jpg?q=a\\b#c\\d"
+            }
+          ]
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": {
+          "url": "https://img.amap.com/photo.jpg?q=a\\b#c\\d",
+          "title": ""
+        },
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "photos": [
+            {
+              "url": "http://img.amap.com/a/%2e%2e/photo.jpg"
+            }
+          ],
+          "website": "https://example.com\\park"
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": {
+          "url": "https://img.amap.com/photo.jpg",
+          "title": ""
+        },
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "https://example.com/park",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "photos": [
+            {
+              "url": "http://autonavi.com.evil.test/photo.jpg"
+            }
+          ]
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": {
+          "url": "http://autonavi.com.evil.test/photo.jpg",
+          "title": ""
+        },
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "photos": [
+            {
+              "url": "https://name:secret@example.com/p.jpg"
+            },
+            {
+              "url": "http://autonavi.com/p.jpg"
+            }
+          ]
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": {
+          "url": "http://autonavi.com/p.jpg",
+          "title": ""
+        },
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "open_time": "第二顺位",
+          "scenic": {
+            "opentime": "第三顺位",
+            "openingtime": "第四顺位"
+          }
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "第二顺位",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "opentime2": [],
+          "open_time": "",
+          "scenic": {
+            "opentime": " ",
+            "openingtime": "第四顺位"
+          }
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "第四顺位",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": ""
+      }
+    },
+    {
+      "fn": "normalizePlaceInformation",
+      "args": [
+        {
+          "website": "https://user:password@example.com",
+          "id": "!~*'()_-%"
+        }
+      ],
+      "result": {
+        "type": "",
+        "photo": null,
+        "openingHours": "",
+        "telephone": "",
+        "telephoneUrl": "",
+        "website": "",
+        "introduction": "",
+        "detailUrl": "https://www.amap.com/place/!~*'()_-%25"
+      }
+    }
+  ]
+}
