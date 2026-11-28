@@ -153,6 +153,15 @@ class ChangeQueue {
     private var tripId: String? = null
     private var latest: TripChange? = null
     private var waitingFor: String? = null
+    private var heardTrip: String? = null
+    private var heard: TripChange? = null
+
+    /**
+     * The newest notice heard for [tripId], kept after [take]: if its re-read failed (the stream
+     * outlived the network), polling compares it with the stored snapshot and reads again.
+     */
+    @Synchronized
+    fun newest(tripId: String): TripChange? = heard.takeIf { heardTrip == tripId }
 
     @Synchronized
     fun offer(tripId: String, change: TripChange): Boolean {
@@ -160,6 +169,11 @@ class ChangeQueue {
         if (this.tripId != tripId || current == null || change.isAfter(current.epoch, current.cursor)) {
             this.tripId = tripId
             latest = change
+        }
+        val known = heard
+        if (heardTrip != tripId || known == null || change.isAfter(known.epoch, known.cursor)) {
+            heardTrip = tripId
+            heard = change
         }
         if (waitingFor == tripId) return false
         waitingFor = tripId

@@ -161,6 +161,25 @@ class EventStreamTest {
     }
 
     @Test
+    fun theNewestNoticeOutlivesItsReread() {
+        // The stream can outlive the network: the notice arrives, its re-read fails, and polling
+        // must still see that the stored snapshot is behind.
+        val queue = ChangeQueue()
+        assertNull(queue.newest("t"))
+        queue.offer("t", TripChange(16, 3))
+        queue.offer("t", TripChange(17, 3))
+        queue.take("t")
+        queue.offer("t", TripChange(15, 3))
+        val newest = queue.newest("t")!!
+        assertEquals(17L, newest.cursor)
+        assertTrue(newest.isNewerThan(JSONObject("{\"cursor\":16,\"epoch\":3}")))
+        assertFalse(newest.isNewerThan(JSONObject("{\"cursor\":17,\"epoch\":3}")))
+        queue.offer("u", TripChange(2, 3))
+        assertNull(queue.newest("t"))
+        assertEquals(2L, queue.newest("u")!!.cursor)
+    }
+
+    @Test
     fun backoffDoublesToTheCapWithinTheUpperHalf() {
         val backoff = Backoff(1_000, 30_000, Random(7))
         listOf(1_000L, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000).forEachIndexed { attempt, ceiling ->

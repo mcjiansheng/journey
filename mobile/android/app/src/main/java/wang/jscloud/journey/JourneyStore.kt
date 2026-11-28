@@ -123,9 +123,13 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
                     this@JourneyStore.launch {
                         ensureSession()
                         sync()
-                        // The live stream re-reads on every change; polling stays as its fallback.
+                        // The live stream re-reads on every change; polling stays as its fallback,
+                        // and also covers a notice whose re-read failed while the stream stayed up.
                         val id = tripId
-                        if (id == null) refreshTrips() else if (!stream.isLive(id)) refreshCurrent()
+                        if (id == null) refreshTrips()
+                        else if (!stream.isLive(id) ||
+                            changes.newest(id)?.isNewerThan(account.o("snapshots").optJSONObject(id)) == true
+                        ) refreshCurrent()
                     }
             }
         }
