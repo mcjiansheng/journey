@@ -30,13 +30,22 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     /** Live updates of the open trip (EventStream.kt); B1 and B8 subscribe here. */
     val events = TripEvents()
     private val changes = ChangeQueue()
+    private val router =
+        TripEventRouter(
+            events,
+            changes,
+            openTrip = { tripId },
+            schedule = this::launch,
+            onChange = { _, change -> onRemoteTripChange(change.cursor, change.epoch) },
+            log = ::trace,
+        )
     private val stream =
         TripEventStream(
             api.client,
             BuildConfig.BASE_URL,
             viewModelScope,
             object : TripEventStream.Listener {
-                override fun onEvent(tripId: String, event: ServerSentEvent) = tripEvent(tripId, event)
+                override fun onEvent(tripId: String, event: ServerSentEvent) = router.dispatch(tripId, event)
 
                 // Like sync.js, a refused stream or `revoked` re-reads the trip; refreshCurrent leaves it on 403/404/410.
                 override fun onRefused(tripId: String, status: Int) = launch {
@@ -62,7 +71,13 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
             launch {
                 ensureSession()
                 sync()
-                if (tripId == null) refreshTrips() else refreshCurrent()
+                if (tripId == null) refreshTrips()
+                else {
+                    refreshCurrent()
+                    if (boardSync.activeTripId == tripId && boardSync.activeBoardId != null) {
+                        runCatching { boardSync.refreshActiveBoard() }
+                    }
+                }
             }
         }
     }
@@ -108,6 +123,29 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         prefs.getString("deviceId", null)
             ?: UUID.randomUUID().toString().also { prefs.edit().putString("deviceId", it).commit() }
 
+    val boardSync =
+        BoardSyncController(
+            api = api,
+            cache =
+                FileBoardCacheStore {
+                    val uid = user?.s("id")?.ifBlank { null } ?: "anon"
+                    File(
+                        getApplication<Application>().filesDir,
+                        "board-cache-${BuildConfig.BASE_URL.hashCode()}-$uid",
+                    )
+                },
+            enqueueMutation = { kind, objectId, objectType, patch, generation ->
+                mutate(
+                    kind = kind,
+                    objectId = objectId,
+                    objectType = objectType,
+                    patch = patch,
+                    generation = generation,
+                )
+            },
+            currentUserId = { user?.s("id").orEmpty() },
+        )
+
     init {
         launch {
             try {
@@ -123,13 +161,20 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
                     this@JourneyStore.launch {
                         ensureSession()
                         sync()
-                        // The live stream re-reads on every change; polling stays as its fallback,
-                        // and also covers a notice whose re-read failed while the stream stayed up.
                         val id = tripId
                         if (id == null) refreshTrips()
-                        else if (!stream.isLive(id) ||
-                            changes.newest(id)?.isNewerThan(account.o("snapshots").optJSONObject(id)) == true
-                        ) refreshCurrent()
+                        else {
+                            // N2: the live stream re-reads the trip on every change; polling stays as
+                            // its fallback, and also covers a notice whose re-read failed while the
+                            // stream stayed up.
+                            if (!stream.isLive(id) ||
+                                changes.newest(id)?.isNewerThan(account.o("snapshots").optJSONObject(id)) == true
+                            ) refreshCurrent()
+                            // B1: the open board's items are not in the snapshot.
+                            if (boardSync.activeTripId == id && boardSync.activeBoardId != null) {
+                                runCatching { boardSync.refreshActiveBoard() }
+                            }
+                        }
                     }
             }
         }
@@ -183,6 +228,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         pending = account.a("queue").rows()
         tripId = null
         snapshot = null
+        boardSync.resetActiveBoard()
         prefs.edit().putString("lastUser", user!!.s("id")).commit()
     }
 
@@ -264,6 +310,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         pending = emptyList()
         tripId = null
         snapshot = null
+        boardSync.resetActiveBoard()
         lease = null
         api.csrf = ""
         cookies.clear()
@@ -289,6 +336,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
                 else -> "行程"
             }
         selectedDay = context.s("dayId").ifBlank { null }
+        boardSync.resetActiveBoard()
         snapshot = account.o("snapshots").optJSONObject(id)?.let { overlay(it) }
         refreshCurrent()
         api.request("/api/navigation", "PUT", obj("lastTripId" to id))
@@ -297,6 +345,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     fun home() {
         launch {
             saveContext()
+            boardSync.resetActiveBoard()
             tripId = null
             snapshot = null
         }
@@ -346,9 +395,11 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
             account.o("contexts").remove(id)
             account.o("drafts").remove(id)
             pending = pending.filter { it.s("tripId") != id }
+            boardSync.clearTripCache(id)
         }
         trips = trips.filter { it.s("id") != id }
         if (tripId == id) {
+            if (boardSync.activeTripId == id) boardSync.resetActiveBoard()
             tripId = null
             snapshot = null
         }
@@ -360,28 +411,6 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         val id = tripId
         if (foreground && id != null && user != null && !sessionExpired) stream.connect(id)
         else stream.disconnect()
-    }
-
-    private fun tripEvent(id: String, event: ServerSentEvent) {
-        if (id != tripId) return
-        when (event.type) {
-            "change" -> {
-                val change = TripChange.parse(event.data) ?: return
-                trace("notice $change")
-                events.change(id, change)
-                // Re-read only past the stored snapshot, through the same refreshCurrent as polling.
-                if (changes.offer(id, change))
-                    launch {
-                        val latest = changes.take(id) ?: return@launch
-                        val stored = account.o("snapshots").optJSONObject(id)
-                        if (tripId != id || !latest.isNewerThan(stored)) return@launch
-                        trace("reread for $latest")
-                        reread()
-                    }
-            }
-            "presence" ->
-                runCatching { JSONObject(event.data) }.getOrNull()?.let { events.presence(id, it) }
-        }
     }
 
     /** A stream-triggered re-read; as in sync.js a lost connection is a state, not an error. */
@@ -408,6 +437,94 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     fun objects(kind: String? = null) =
         snapshot?.a("objects")?.rows()?.filter { kind == null || it.s("kind") == kind }
             ?: emptyList()
+
+    fun boards(): List<JSONObject> = activeBoards(objects())
+
+    fun deletedBoards(): List<JSONObject> = deletedBoards(objects())
+
+    suspend fun openBoard(preferredBoardId: String? = null) {
+        val id = tripId ?: return
+        val targetBoardId = resolveBoardId(snapshot, preferredBoardId)
+        boardSync.openBoard(id, targetBoardId)
+    }
+
+    suspend fun refreshBoard(forceFull: Boolean = false) {
+        if (tripId == null) return
+        boardSync.refreshActiveBoard(forceFull)
+    }
+
+    suspend fun createBoard(
+        title: String? = null,
+        background: String = DEFAULT_BOARD_BACKGROUND,
+    ): String {
+        val list = boards()
+        val id = UUID.randomUUID().toString()
+        val resolvedTitle = title?.trim()?.takeIf { it.isNotEmpty() } ?: "白板 ${list.size + 1}"
+        val resolvedBg = if (background in BOARD_BACKGROUNDS) background else DEFAULT_BOARD_BACKGROUND
+        mutate(
+            kind = "create",
+            objectId = id,
+            objectType = "board",
+            patch =
+                obj(
+                    "title" to resolvedTitle,
+                    "order" to nextBoardOrder(objects()),
+                    "background" to resolvedBg,
+                ),
+        )
+        return id
+    }
+
+    suspend fun patchBoard(boardId: String, patch: JSONObject) {
+        mutate(kind = "patch", objectId = boardId, objectType = "board", patch = patch)
+    }
+
+    suspend fun deleteBoard(boardId: String) {
+        val target = boards().find { it.s("id") == boardId } ?: return
+        mutate(
+            kind = "delete",
+            objectId = boardId,
+            objectType = "board",
+            generation = target.optInt("generation", 0),
+        )
+    }
+
+    suspend fun restoreBoard(boardId: String) {
+        val target = deletedBoards().find { it.s("id") == boardId } ?: return
+        mutate(
+            kind = "restore",
+            objectId = boardId,
+            objectType = "board",
+            generation = target.optInt("generation", 0),
+        )
+    }
+
+    /**
+     * The trip's `change` notice (N2 calls this through [TripEventRouter]): re-read the trip past
+     * the stored snapshot and pull the open board's items on every notice ([applyTripChange]).
+     * Without an epoch (a caller that only knows something changed) it always re-reads.
+     */
+    suspend fun onRemoteTripChange(noticeCursor: Long? = null, noticeEpoch: Long? = null) {
+        val id = tripId ?: return
+        val change = noticeEpoch?.let { TripChange(noticeCursor, it) }
+        applyTripChange(
+            change,
+            account.o("snapshots").optJSONObject(id),
+            reread = {
+                trace("reread for ${change ?: "change"}")
+                reread()
+            },
+            boardOpen = { tripId == id && boardSync.activeTripId == id && boardSync.activeBoardId != null },
+            pullBoard = {
+                val board = boardSync.activeBoardId
+                val before = boardSync.cursor
+                // Like the poll and resume (B1), a failed pull waits for the next notice or poll.
+                runCatching { boardSync.refreshActiveBoard() }
+                    .onSuccess { trace("board pull $board cursor $before→${boardSync.cursor}") }
+                    .onFailure { trace("board pull $board failed: ${it.message}") }
+            },
+        )
+    }
 
     private fun overlay(s: JSONObject): JSONObject =
         projectSnapshot(s, pending, user?.s("id").orEmpty())
@@ -467,12 +584,18 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
                     if (generation != null) put("generation", generation)
                     if (expression != null) put("expression", expression)
                 }
+        val summary =
+            when (objectType) {
+                "board" -> patch?.s("title")?.ifBlank { null } ?: "白板修改"
+                "boardItem" -> "白板贴纸"
+                else -> patch?.s("title")?.ifBlank { null } ?: "旅程修改"
+            }
         val candidate =
             pending +
                 obj(
                     "tripId" to id,
                     "operation" to op,
-                    "summary" to (patch?.s("title")?.ifBlank { null } ?: "旅程修改"),
+                    "summary" to summary,
                 )
         val previous = pending
         val previousAccount = account.copyJson()
@@ -493,6 +616,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     private suspend fun sync() {
         if (user == null) return
         val paused = mutableSetOf<String>()
+        val syncedBoardTrips = mutableSetOf<String>()
         for (q in pending.toList()) {
             val id = q.s("tripId")
             if (id in paused) continue
@@ -508,20 +632,41 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
             }
             try {
                 val op = q.o("operation")
+                val isBoardItemOp =
+                    op.s("objectType") == "boardItem" || boardSync.hasItem(op.s("objectId"))
                 val r = api.request("/api/trips/$id/operations", "POST", op)
-                if (r.o("receipt").s("operationId") != op.s("id") || !r.has("snapshot"))
+                val receipt = r.o("receipt")
+                if (receipt.s("operationId") != op.s("id") || (!isBoardItemOp && !r.has("snapshot")))
                     throw ApiFailure("RECEIPT_UNKNOWN", "修改结果待确认，请重试")
                 pending = pending.filter { it !== q }
-                storeSnapshot(id, r.o("snapshot"))
-                status = "已同步"
+                if (r.has("snapshot")) {
+                    storeSnapshot(id, r.o("snapshot"))
+                } else {
+                    persist()
+                }
+                if (isBoardItemOp) {
+                    syncedBoardTrips.add(id)
+                }
+                status = if (pending.none { it.s("tripId") == id }) "已同步" else "有待上传修改"
             } catch (e: ApiFailure) {
                 if (e.code == "NETWORK" || e.code == "RECEIPT_UNKNOWN" || e.status >= 500) {
                     q.put("unknown", true)
                     status = "修改结果待确认"
                 } else {
+                    val op = q.o("operation")
+                    val isBoardLimit = e.code == "BOARD_FULL"
+                    val failureMessage =
+                        if (isBoardLimit) boardFullMessage(op.s("objectType").ifBlank { null }, e.message)
+                        else e.message
                     q.remove("unknown")
                     q.put("blocked", e.code)
-                    q.put("message", e.message)
+                    q.put("message", failureMessage)
+                    if (isBoardLimit) {
+                        error = failureMessage
+                    }
+                    if (op.s("objectType") == "boardItem") {
+                        boardSync.onOperationRejected(id, op, e.code, failureMessage)
+                    }
                     status = "有修改需要处理"
                     if (e.status == 401) {
                         status = "请重新登录"
@@ -537,6 +682,9 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         pending = pending.toList()
         tripId?.let { id ->
             account.o("snapshots").optJSONObject(id)?.let { snapshot = overlay(it) }
+            if (id in syncedBoardTrips && boardSync.activeTripId == id && boardSync.activeBoardId != null) {
+                runCatching { boardSync.refreshActiveBoard() }
+            }
         }
     }
 
@@ -675,6 +823,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         require(pending.none { it.s("tripId") == id }) { "请先处理这段旅程的未上传修改，再退出" }
         api.request("/api/trips/$id/leave", "POST", obj("confirmPurge" to confirm))
         account.o("snapshots").remove(id)
+        boardSync.clearTripCache(id)
         pending = pending.filter { it.s("tripId") != id }
         tripId = null
         snapshot = null

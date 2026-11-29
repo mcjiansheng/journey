@@ -1,12 +1,12 @@
 <!-- 快照，不是日志：整体重写，不追加；已完成的内容移到 docs/实施记录/。规则见 AGENTS.md「状态维护」。 -->
 # 项目状态
 
-更新时间：2026-11-27
+更新时间：2026-11-28
 
 ## 当前步骤
 
-- 移动端网页修复与白板小组件修复已通过 [PR #12](https://github.com/mcjiansheng/journey/pull/12) 合并到 `main`（合并提交 `3d5a2e40fcca4cdc2c0ad61361cf4beadfb88b3c`）并发布生产：[deploy.yml 运行 45102135490](https://github.com/mcjiansheng/journey/actions/runs/45102135490) 成功，发布 ID `3d5a2e40fcca4cdc2c0ad61361cf4beadfb88b3c-45102135490-1`，线上 `buildId` 为 `85942d7a3068c0ed`。后续开发在 `dev`，合并 `main` 仍需用户确认。
-- 原生端功能对齐（N0 已完成并验证；N1–N3、B1 的分工、并行环境与合并流程已写入 [11-原生端功能对齐](docs/设计文档/11-原生端功能对齐.md) 第 3.1、3.2、5、8 节，待分派开发 agent）：iOS、Android 对齐网页 `main` = `3d5a2e4`（含白板原生重写）。
+- 网页线上版本为 `main` = `3d5a2e4`（2026-11-23 经 [PR #12](https://github.com/mcjiansheng/journey/pull/12) 发布）。后续开发在 `dev`，合并 `main` 仍需用户确认。
+- 原生端功能对齐（对齐网页 `main` = `3d5a2e4`，含白板原生重写）：N3、B1 两端与 N2-iOS 已合入 `dev`；N1-Android 已合入但 7 条地点用例与网页不一致。进行中的三项收尾见 [11-原生端功能对齐](docs/设计文档/11-原生端功能对齐.md) 第 5 节「本轮收尾」：收尾 3 补 Android 离线依赖（先做），收尾 1 修 N1-Android 并合回 N1-iOS，收尾 2 合回 N2-Android。进度表见同文第 7 节。
 
 ## 已做决定及理由
 
@@ -28,10 +28,11 @@
 - 两条 E2E 在全量连续长跑时偶发失败、单独复跑通过：`frontend-review-shell`「pending destination lookup」、`map-camera-motion`「map gesture cancels pending explicit camera navigation」（时序敏感，接入 CI 前需加固）。
 - 未处理：P2-3（白板操作被服务端拒绝后不回滚且阻塞队列）、P2-6（离线超过 15 秒重连后未同步修改短暂消失/闪回）、P2-7（白板操作触发全员拉取整份旅程快照），以及审查报告第五节全部 P3。
 - 浅色暖黄便签上的橙色文字对比度 3.69:1 低于 AA（需求只要求深色模式可读，暂只记录）。
+- 原生：`dev` 上 Android 离线构建缺 N1 新增的 ZXing、CameraX，收尾 3 完成前按 3.1 节离线构建会失败。iOS 上传受阻（如 `BOARD_FULL`）后没有「放弃这些修改」入口（`JourneyStore.discard` 已有、无界面），之后的修改会一直等待（见 [B1-iOS 记录](docs/实施记录/2026-11-28-原生B1-ios.md)）。
 
 ## 下一步
 
-- 原生端按 [11-原生端功能对齐](docs/设计文档/11-原生端功能对齐.md) 第 8 节模板分派 N1–N3、B1（每包两个平台，共 8 个 agent，各用独立 worktree，合并后由用户在主目录 `git pull`）。
+- 原生端：完成三项收尾后开 B2（两端）；B8 需两端 N2 都合入。iOS 补「保存与同步」页的「放弃这些修改」入口（见风险）。N1 邀请扫码需真机确认（iOS VisionKit、Android CameraX）。
 - MOB-016 第二步：九段 760px 断点合并，需截图对比。
 - 真机确认：iOS Safari、Android Chrome 上点选便签不弹软键盘；手机日期条下拉（MOB-001）与编辑器「完成」（MOB-014）；旧旅程真实数据懒创建白板。
 - 加固两条时序敏感 E2E；CI 尚未接入 Playwright 端到端测试；白板 P2-3、P2-6、P2-7 与 P3 另行安排。

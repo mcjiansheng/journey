@@ -8,6 +8,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -205,6 +209,72 @@ class EventStreamTest {
         off()
         hub.change("t", TripChange(4, 1))
         assertEquals(listOf("t:3", "t:u"), seen)
+    }
+
+    @Test
+    fun theRouterTellsSubscribersThenSchedulesOneReadPerBurst() {
+        val events = TripEvents()
+        val heard = mutableListOf<String>()
+        events.onChange { trip, change -> heard += "$trip:${change.cursor}" }
+        events.onPresence { trip, presence -> heard += "$trip:presence:${presence.s("userId")}" }
+        val scheduled = mutableListOf<suspend () -> Unit>()
+        val handled = mutableListOf<String>()
+        var open: String? = "t"
+        val router =
+            TripEventRouter(
+                events,
+                ChangeQueue(),
+                openTrip = { open },
+                schedule = { scheduled += it },
+                onChange = { trip, change -> handled += "$trip:${change.cursor}" },
+            )
+        router.dispatch("t", ServerSentEvent("change", "{\"cursor\":5,\"epoch\":1}"))
+        router.dispatch("t", ServerSentEvent("change", "{\"cursor\":7,\"epoch\":1}"))
+        router.dispatch("t", ServerSentEvent("change", "not json"))
+        router.dispatch("t", ServerSentEvent("presence", "{\"userId\":\"u\"}"))
+        router.dispatch("other", ServerSentEvent("change", "{\"cursor\":9,\"epoch\":1}"))
+        assertEquals(listOf("t:5", "t:7", "t:presence:u"), heard)
+        assertEquals(1, scheduled.size)
+        runBlocking { scheduled.removeAt(0)() }
+        assertEquals(listOf("t:7"), handled)
+        // A notice after the scheduled read started schedules the next one.
+        router.dispatch("t", ServerSentEvent("change", "{\"cursor\":8,\"epoch\":1}"))
+        assertEquals(1, scheduled.size)
+        // A trip closed before the read runs is left alone.
+        open = null
+        runBlocking { scheduled.removeAt(0)() }
+        assertEquals(listOf("t:7"), handled)
+    }
+
+    @Test
+    fun aChangeRereadsPastTheSnapshotAndAlwaysPullsTheOpenBoard() {
+        val stored = JSONObject("{\"cursor\":12,\"epoch\":3}")
+        fun handle(change: TripChange?, boardOpen: Boolean, closesTrip: Boolean = false): List<String> {
+            val calls = mutableListOf<String>()
+            var open = boardOpen
+            runBlocking {
+                applyTripChange(
+                    change,
+                    stored,
+                    reread = {
+                        calls += "trip"
+                        if (closesTrip) open = false
+                    },
+                    boardOpen = { open },
+                    pullBoard = { calls += "board" },
+                )
+            }
+            return calls
+        }
+        assertEquals(listOf("trip", "board"), handle(TripChange(13, 3), boardOpen = true))
+        // Board items are not in the snapshot: an old notice for the trip still pulls the board.
+        assertEquals(listOf("board"), handle(TripChange(12, 3), boardOpen = true))
+        assertEquals(listOf("board"), handle(TripChange(40, 2), boardOpen = true))
+        assertEquals(listOf("trip"), handle(TripChange(13, 3), boardOpen = false))
+        assertEquals(emptyList<String>(), handle(TripChange(11, 3), boardOpen = false))
+        assertEquals(listOf("trip", "board"), handle(null, boardOpen = true))
+        // Removed from the trip during the re-read: no board pull for a trip that is gone.
+        assertEquals(listOf("trip"), handle(TripChange(13, 3), boardOpen = true, closesTrip = true))
     }
 
     // ---- TripEventStream against a scripted server ----
@@ -421,6 +491,78 @@ class EventStreamTest {
         assertEquals("41", server.takeRequest(1, TimeUnit.SECONDS)!!.getHeader("Last-Event-ID"))
     }
 
+    @Test
+    fun aChangeOnTheStreamPullsTheOpenBoardSinceItsCursor() {
+        val itemsAt = mutableListOf<String>()
+        script({ request ->
+            val path = request.path!!
+            when {
+                path.endsWith("/events") ->
+                    held("event: change\ndata: {\"cursor\":6,\"epoch\":2}\n\n")
+                path.contains("/boards/default-board/items") -> {
+                    synchronized(itemsAt) { itemsAt += path.substringAfter("/items") }
+                    val item =
+                        "{\"id\":\"n1\",\"kind\":\"boardItem\",\"state\":\"active\",\"generation\":0,\"changedCursor\":6," +
+                            "\"payload\":{\"boardId\":\"default-board\",\"frame\":{\"x\":1,\"y\":2,\"w\":3,\"h\":4,\"rotation\":0,\"scale\":1}," +
+                            "\"z\":1,\"content\":{\"type\":\"note\",\"text\":\"网页便签\"},\"style\":{},\"linkedActivityId\":null,\"createdBy\":\"u\"}}"
+                    MockResponse().setHeader("Content-Type", "application/json").setBody(
+                        if (path.contains("since=")) "{\"items\":[$item],\"cursor\":6,\"epoch\":2}"
+                        else "{\"items\":[],\"cursor\":5,\"epoch\":2}"
+                    )
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        })
+        val api = JourneyApi(server.url("/").toString().trimEnd('/'), SessionCookies({ "[]" }, {}))
+        val board = BoardSyncController(api, MemoryBoardCacheStore(), enqueueMutation = { _, _, _, _, _ -> })
+        runBlocking { board.openBoard("t", DEFAULT_BOARD_ID) }
+        assertEquals(5L, board.cursor)
+        var stored = JSONObject("{\"cursor\":5,\"epoch\":2}")
+        val rereads = LinkedBlockingQueue<Long>()
+        val pulled = LinkedBlockingQueue<Long>()
+        val lock = Mutex()
+        val router =
+            TripEventRouter(
+                TripEvents(),
+                ChangeQueue(),
+                openTrip = { "t" },
+                schedule = { task -> scope.launch { lock.withLock { task() } } },
+                onChange = { _, change ->
+                    applyTripChange(
+                        change,
+                        stored,
+                        reread = {
+                            stored = JSONObject("{\"cursor\":6,\"epoch\":2}")
+                            rereads += 6L
+                        },
+                        boardOpen = { board.activeBoardId != null },
+                        pullBoard = {
+                            board.refreshActiveBoard()
+                            pulled += board.cursor
+                        },
+                    )
+                },
+            )
+        val stream =
+            TripEventStream(
+                    OkHttpClient(),
+                    server.url("/").toString(),
+                    scope,
+                    object : TripEventStream.Listener {
+                        override fun onEvent(tripId: String, event: ServerSentEvent) = router.dispatch(tripId, event)
+
+                        override fun onRefused(tripId: String, status: Int) {}
+                    },
+                    Backoff(20, 100),
+                )
+                .also { streams += it }
+        stream.connect("t")
+        assertEquals(6L, pulled.poll(5, TimeUnit.SECONDS))
+        assertEquals(6L, rereads.poll(1, TimeUnit.SECONDS))
+        assertEquals(listOf("", "?since=5"), synchronized(itemsAt) { itemsAt.toList() })
+        assertEquals("网页便签", board.activeItems.single().o("content").s("text"))
+    }
+
     // ---- Against a real Journey server (mobile/tools/dev-server.mjs), like ApiTest ----
 
     private fun env(name: String) = System.getenv(name)?.takeIf { it.isNotBlank() }
@@ -550,5 +692,102 @@ class EventStreamTest {
             assertEquals(403, e.status)
             assertEquals("你已不在此旅程团队", e.message)
         }
+    }
+
+    @Test
+    fun realBackendBoardFollowsTheTripChange() {
+        val url = env("JOURNEY_TEST_BASE_URL")
+        val identifier = env("JOURNEY_TEST_IDENTIFIER")
+        val password = env("JOURNEY_TEST_PASSWORD")
+        val trip = env("JOURNEY_TEST_TRIP_ID")
+        assumeTrue("Optional live fixture provided through environment", listOf(url, identifier, password, trip).all { it != null })
+        val api = login(url!!, identifier!!, password!!)
+        val userId = api.request("/api/session").o("user").s("id")
+        // The reader: a board open on default-board, fed only by the stream (as JourneyStore wires it).
+        val reader = BoardSyncController(api, MemoryBoardCacheStore(), enqueueMutation = { _, _, _, _, _ -> })
+        runBlocking { reader.openBoard(trip!!, DEFAULT_BOARD_ID) }
+        val opened = reader.cursor
+        var stored = api.request("/api/trips/$trip")
+        val pulls = LinkedBlockingQueue<Long>()
+        val lock = Mutex()
+        val router =
+            TripEventRouter(
+                TripEvents(),
+                ChangeQueue(),
+                openTrip = { trip },
+                schedule = { task -> scope.launch { lock.withLock { task() } } },
+                onChange = { _, change ->
+                    applyTripChange(
+                        change,
+                        stored,
+                        reread = { stored = api.request("/api/trips/$trip") },
+                        boardOpen = { reader.activeBoardId != null },
+                        pullBoard = {
+                            reader.refreshActiveBoard()
+                            pulls += reader.cursor
+                        },
+                    )
+                },
+            )
+        TripEventStream(
+                api.client,
+                url,
+                scope,
+                object : TripEventStream.Listener {
+                    override fun onEvent(tripId: String, event: ServerSentEvent) = router.dispatch(tripId, event)
+
+                    override fun onRefused(tripId: String, status: Int) {}
+                },
+                Backoff(50, 500),
+            )
+            .also { streams += it }
+            .connect(trip!!)
+        assertNotNull("the opening notice pulls the open board", pulls.poll(10, TimeUnit.SECONDS))
+        // Another client (as the web does) posts a note through the trip's operation queue.
+        val text = "网页白板便签 ${UUID.randomUUID().toString().take(6)}"
+        val written = mutableListOf<JSONObject>()
+        val writer =
+            BoardSyncController(
+                api,
+                MemoryBoardCacheStore(),
+                enqueueMutation = { kind, objectId, objectType, patch, generation ->
+                    written += obj("kind" to kind, "objectId" to objectId, "objectType" to objectType, "patch" to patch, "generation" to generation)
+                },
+                currentUserId = { userId },
+            )
+        runBlocking {
+            writer.openBoard(trip!!, DEFAULT_BOARD_ID)
+            writer.addBoardItem(
+                obj(
+                    "content" to obj("type" to "note", "text" to text),
+                    "style" to obj("color" to "yellow"),
+                    "frame" to obj("x" to 40, "y" to 40, "w" to 200, "h" to 140),
+                    "z" to 1,
+                )
+            )
+        }
+        val clock = api.request("/api/clock", "POST", obj("deviceId" to "android-n2-board-${UUID.randomUUID()}"))
+        val op = written.single()
+        val receipt =
+            api.request(
+                "/api/trips/$trip/operations",
+                "POST",
+                obj(
+                    "id" to UUID.randomUUID().toString(),
+                    "objectId" to op.s("objectId"),
+                    "kind" to "create",
+                    "objectType" to "boardItem",
+                    "patch" to op.o("patch"),
+                    "clock" to obj("leaseId" to clock.s("leaseId"), "elapsedMs" to 0, "uncertaintyMs" to 100),
+                ),
+            )
+        assertFalse(receipt.has("snapshot"))
+        // The reader was not told: only the stream's change notice brings the note in.
+        val deadline = System.nanoTime() + 15_000_000_000L
+        while (reader.activeItems.none { it.o("content").s("text") == text } && System.nanoTime() < deadline)
+            pulls.poll(1, TimeUnit.SECONDS)
+        assertTrue("the open board picked up the note after the change", reader.activeItems.any { it.o("content").s("text") == text })
+        assertTrue(reader.cursor > opened)
+        assertEquals(stored.optLong("cursor"), reader.cursor)
     }
 }

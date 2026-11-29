@@ -233,6 +233,56 @@ class TripEvents {
 }
 
 /**
+ * Routes the open trip's stream events as sync.js does: subscribers hear every `change` and
+ * `presence` first; a burst of `change` notices then becomes one [schedule]d [onChange] through
+ * [ChangeQueue], with the newest notice of the burst.
+ */
+class TripEventRouter(
+    private val events: TripEvents,
+    private val changes: ChangeQueue,
+    private val openTrip: () -> String?,
+    private val schedule: (suspend () -> Unit) -> Unit,
+    private val onChange: suspend (tripId: String, change: TripChange) -> Unit,
+    private val log: (String) -> Unit = {},
+) {
+    fun dispatch(tripId: String, event: ServerSentEvent) {
+        if (tripId != openTrip()) return
+        when (event.type) {
+            "change" -> {
+                val change = TripChange.parse(event.data) ?: return
+                log("notice $change")
+                events.change(tripId, change)
+                if (changes.offer(tripId, change))
+                    schedule {
+                        val latest = changes.take(tripId)
+                        if (latest != null && openTrip() == tripId) onChange(tripId, latest)
+                    }
+            }
+            "presence" ->
+                runCatching { JSONObject(event.data) }.getOrNull()?.let { events.presence(tripId, it) }
+        }
+    }
+}
+
+/**
+ * What one (coalesced) `change` notice does for the open trip. The trip is re-read only when the
+ * notice is past the stored snapshot (sync.js); the open board's items, which the snapshot never
+ * carries, are pulled on every notice, as `useBoard` does on `onTripChange` (board-sync.js) and
+ * iOS does since 8add0a7. A null [change] (only "something changed") always re-reads. Whether a
+ * board is open is asked after the re-read, which may have closed the trip.
+ */
+suspend fun applyTripChange(
+    change: TripChange?,
+    stored: JSONObject?,
+    reread: suspend () -> Unit,
+    boardOpen: () -> Boolean,
+    pullBoard: suspend () -> Unit,
+) {
+    if (change == null || change.isNewerThan(stored)) reread()
+    if (boardOpen()) pullBoard()
+}
+
+/**
  * The one live `GET /api/trips/:id/events` connection for the open trip. The server allows 4
  * streams per user and trip (browser tabs included), so [connect] closes any previous stream
  * first. A dropped stream reconnects after [Backoff] delays, which restart from the base once a
