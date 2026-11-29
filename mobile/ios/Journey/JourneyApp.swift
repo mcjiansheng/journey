@@ -491,15 +491,23 @@ struct WorkspaceView: View {
   @State private var tab = "itinerary"
   @State private var focusedActivity: JSON?
   @State private var profile = false
+  @State private var tabBarTop: CGFloat?
   var body: some View {
     TabView(selection: $tab) {
       NavigationStack { ItineraryView(focusedActivity: focusedActivity).toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("itinerary")
       NavigationStack { TripMapView().toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("map")
+      NavigationStack {
+        if tab == "board" {
+          BoardView(tabBarTop: tabBarTop).toolbar { personalToolbar }
+            .onDisappear { store.boards.close() }
+        }
+      }.toolbar(.hidden, for: .tabBar).tag("board")
       NavigationStack { ExpensesView().toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("ledger")
       NavigationStack { ManageView().toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("settings")
     }.sheet(isPresented: $profile) { ProfileView() }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       JourneyTabBar(selection: $tab)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { tabBarTop = $0 }
     }.safeAreaInset(edge: .top, spacing: 0) {
       if !store.cache.queue.isEmpty {
         Label("\(store.cache.queue.count) 项修改等待同步", systemImage: "arrow.triangle.2.circlepath")

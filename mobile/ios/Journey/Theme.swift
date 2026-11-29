@@ -185,6 +185,7 @@ struct JourneyTabBar: View {
   @Binding var selection: String
   private let tabs = [
     ("itinerary", "行程", "list.bullet.rectangle"), ("map", "地图", "map"),
+    ("board", "白板", "rectangle.on.rectangle"),
     ("ledger", "费用", "creditcard"), ("settings", "旅程设置", "slider.horizontal.3"),
   ]
   var body: some View {
