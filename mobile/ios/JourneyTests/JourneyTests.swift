@@ -225,12 +225,26 @@ extension JourneyTests {
 }
 
 private final class JourneyMockProtocol: URLProtocol {
-  static var handler: ((URLRequest) throws -> (Int, JSON))?
+  typealias Handler = (URLRequest) throws -> (Int, JSON)
+  private static let lock = NSLock()
+  private static var handlers: [String: Handler] = [:]
+
+  static func setHandler(for baseURL: String, handler: Handler?) {
+    let host = URL(string: baseURL)!.host!
+    lock.withLock { handlers[host] = handler }
+  }
+
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
+    guard let host = request.url?.host,
+      let handler = Self.lock.withLock({ Self.handlers[host] })
+    else {
+      client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+      return
+    }
     do {
-      let (status, body) = try Self.handler!(request)
+      let (status, body) = try handler(request)
       let response = HTTPURLResponse(
         url: request.url!, statusCode: status, httpVersion: nil,
         headerFields: ["Content-Type": "application/json"])!
@@ -246,12 +260,13 @@ extension JourneyTests {
   func testUnknownReceiptRetriesOriginalOperationThenAllowsReapplyAfterDefinitiveRejection()
     async throws
   {
+    let baseURL = "https://journey-native-test.invalid"
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [JourneyMockProtocol.self]
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer {
       try? FileManager.default.removeItem(at: directory)
-      JourneyMockProtocol.handler = nil
+      JourneyMockProtocol.setHandler(for: baseURL, handler: nil)
     }
     let lock = NSLock()
     var submissions: [JSON] = []
@@ -259,7 +274,7 @@ extension JourneyTests {
       "trip": .object(["id": .string("trip"), "teamMode": .string("equal")]), "objects": .array([]),
       "members": .array([]), "cursor": .integer(1), "epoch": .integer(1),
     ])
-    JourneyMockProtocol.handler = { request in
+    JourneyMockProtocol.setHandler(for: baseURL) { request in
       let path = request.url!.path
       if path == "/api/auth/login" {
         return (
@@ -321,7 +336,7 @@ extension JourneyTests {
     }
     let store = JourneyStore(
       urlSession: URLSession(configuration: config),
-      serverURL: "https://journey-native-test.invalid", storageDirectory: directory)
+      serverURL: baseURL, storageDirectory: directory)
     try await store.login(identifier: "test", password: "password", name: "", register: false)
     store.selectedTrip = "trip"
     store.accept(snapshot)
@@ -366,7 +381,7 @@ extension JourneyTests {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let baseURL = "https://journey-account-isolation.invalid"
     var loginCount = 0
-    JourneyMockProtocol.handler = { request in
+    JourneyMockProtocol.setHandler(for: baseURL) { request in
       if request.url!.path == "/api/auth/login" {
         loginCount += 1
         return (
@@ -391,7 +406,7 @@ extension JourneyTests {
     )
     defer {
       store.stopPolling()
-      JourneyMockProtocol.handler = nil
+      JourneyMockProtocol.setHandler(for: baseURL, handler: nil)
       try? FileManager.default.removeItem(at: directory)
     }
     try await store.login(identifier: "a", password: "p", name: "", register: false)
@@ -419,10 +434,11 @@ extension JourneyTests {
 
 extension JourneyTests {
   @MainActor func testTripDeletionUndoUsesDeletedGeneration() async throws {
+    let baseURL = "https://journey-undo-test.invalid"
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [JourneyMockProtocol.self]
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    JourneyMockProtocol.handler = { request in
+    JourneyMockProtocol.setHandler(for: baseURL) { request in
       switch request.url!.path {
       case "/api/auth/login":
         return (
@@ -442,11 +458,11 @@ extension JourneyTests {
       }
     }
     let store = JourneyStore(
-      urlSession: URLSession(configuration: config), serverURL: "https://journey-undo-test.invalid",
+      urlSession: URLSession(configuration: config), serverURL: baseURL,
       storageDirectory: directory)
     defer {
       store.stopPolling()
-      JourneyMockProtocol.handler = nil
+      JourneyMockProtocol.setHandler(for: baseURL, handler: nil)
       try? FileManager.default.removeItem(at: directory)
     }
     try await store.login(identifier: "undo", password: "password", name: "", register: false)
@@ -512,6 +528,7 @@ extension JourneyTests {
   }
 
   @MainActor func testCreateUsesReturnedTripWithoutSecondListRequest() async throws {
+    let baseURL = "https://journey-create-test.invalid"
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [JourneyMockProtocol.self]
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -523,7 +540,7 @@ extension JourneyTests {
       ]),
       "objects": .array([]), "members": .array([]), "epoch": .integer(1), "cursor": .integer(1),
     ])
-    JourneyMockProtocol.handler = { request in
+    JourneyMockProtocol.setHandler(for: baseURL) { request in
       if request.url!.path == "/api/auth/login" {
         return (
           200,
@@ -547,10 +564,10 @@ extension JourneyTests {
     }
     let store = JourneyStore(
       urlSession: URLSession(configuration: configuration),
-      serverURL: "https://journey-create-test.invalid", storageDirectory: directory)
+      serverURL: baseURL, storageDirectory: directory)
     defer {
       store.stopPolling()
-      JourneyMockProtocol.handler = nil
+      JourneyMockProtocol.setHandler(for: baseURL, handler: nil)
       try? FileManager.default.removeItem(at: directory)
     }
     try await store.login(identifier: "creator", password: "password", name: "", register: false)
@@ -581,16 +598,17 @@ extension JourneyTests {
 
 extension JourneyTests {
   @MainActor func testFailedAppearanceSaveRestoresLocalValuesAndBlocksFastTaps() async throws {
+    let baseURL = "https://journey-preferences-test.invalid"
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [JourneyMockProtocol.self]
-    let store = JourneyStore(urlSession: URLSession(configuration: configuration), serverURL: "https://journey-preferences-test.invalid")
+    let store = JourneyStore(urlSession: URLSession(configuration: configuration), serverURL: baseURL)
     var requests = 0
-    JourneyMockProtocol.handler = { request in
+    JourneyMockProtocol.setHandler(for: baseURL) { request in
       XCTAssertEqual(request.url?.path, "/api/me")
       requests += 1
       return (503, .object(["error": .object(["message": .string("preferences unavailable")])]))
     }
-    defer { JourneyMockProtocol.handler = nil }
+    defer { JourneyMockProtocol.setHandler(for: baseURL, handler: nil) }
     for (key, old, value) in [
       ("palette", "forest", JSON.string("atlas")),
       ("theme", "system", JSON.string("dark")),
@@ -620,7 +638,7 @@ extension JourneyTests {
       else { UserDefaults.standard.removeObject(forKey: "journey.palette") }
     }
     UserDefaults.standard.set("forest", forKey: "journey.palette")
-    JourneyMockProtocol.handler = { _ in throw URLError(.notConnectedToInternet) }
+    JourneyMockProtocol.setHandler(for: baseURL) { _ in throw URLError(.notConnectedToInternet) }
     let failedNetwork = try XCTUnwrap(store.saveAppearancePreference("palette", .string("atlas")))
     await failedNetwork.value
     XCTAssertEqual(UserDefaults.standard.string(forKey: "journey.palette"), "forest")

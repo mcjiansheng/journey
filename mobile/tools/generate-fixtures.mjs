@@ -915,14 +915,21 @@ function boardSyncFixture() {
   );
   call('mergeExpected', { content: { type: 'note', text: 'a' } }, { content: { text: 'b' } });
   call('mergeExpected', { style: { color: 'yellow' } }, { style: { locked: true } });
-  call('mergeExpected', { points: [[0, 0]] }, { points: [[1, 2], [3, 4]] });
+  call(
+    'mergeExpected',
+    { points: [[0, 0]] },
+    {
+      points: [
+        [1, 2],
+        [3, 4],
+      ],
+    },
+  );
   call('mergeExpected', { linkedActivityId: 'a1' }, { linkedActivityId: null });
   call('mergeExpected', undefined, { state: 'active' });
 
   const recordReconcile = (serverItems, localItems, pendingObj, now) => {
-    const pendingMap = new Map(
-      Object.entries(pendingObj).map(([k, v]) => [k, structuredClone(v)]),
-    );
+    const pendingMap = new Map(Object.entries(pendingObj).map(([k, v]) => [k, structuredClone(v)]));
     const out = boardPending.reconcilePending(
       structuredClone(serverItems),
       structuredClone(localItems),
@@ -976,7 +983,12 @@ function boardSyncFixture() {
     boardPending.PENDING_TTL + 1,
   );
   // Newly created local item missing from server, within TTL -> appended
-  recordReconcile([], [{ id: 'b', state: 'active' }], { b: { expect: { state: 'active' }, at: 1000 } }, 1200);
+  recordReconcile(
+    [],
+    [{ id: 'b', state: 'active' }],
+    { b: { expect: { state: 'active' }, at: 1000 } },
+    1200,
+  );
   // Newly created local item missing from server, expired -> dropped & cleared
   recordReconcile(
     [],
@@ -991,14 +1003,37 @@ function boardSyncFixture() {
   // Multi-field nested expect + null/undefined equivalence
   recordReconcile(
     [{ id: 'm', state: 'active', frame: { x: 50, y: 60 }, style: { color: 'blue', locked: true } }],
-    [{ id: 'm', state: 'active', frame: { x: 0, y: 0 }, style: { color: 'yellow' }, linkedActivityId: 'act-1' }],
-    { m: { expect: { frame: { x: 50, y: 60 }, style: { color: 'blue', locked: true }, linkedActivityId: null }, at: 1000 } },
+    [
+      {
+        id: 'm',
+        state: 'active',
+        frame: { x: 0, y: 0 },
+        style: { color: 'yellow' },
+        linkedActivityId: 'act-1',
+      },
+    ],
+    {
+      m: {
+        expect: {
+          frame: { x: 50, y: 60 },
+          style: { color: 'blue', locked: true },
+          linkedActivityId: null,
+        },
+        at: 1000,
+      },
+    },
     2000,
   );
   // Delete / restore state transitions
   recordReconcile(
-    [{ id: 'd1', state: 'active' }, { id: 'r1', state: 'deleted' }],
-    [{ id: 'd1', state: 'deleted' }, { id: 'r1', state: 'active' }],
+    [
+      { id: 'd1', state: 'active' },
+      { id: 'r1', state: 'deleted' },
+    ],
+    [
+      { id: 'd1', state: 'deleted' },
+      { id: 'r1', state: 'active' },
+    ],
     {
       d1: { expect: { state: 'deleted' }, at: 1000 },
       r1: { expect: { state: 'active' }, at: 1000 },
@@ -1006,8 +1041,14 @@ function boardSyncFixture() {
     2000,
   );
   recordReconcile(
-    [{ id: 'd1', state: 'deleted' }, { id: 'r1', state: 'active' }],
-    [{ id: 'd1', state: 'active' }, { id: 'r1', state: 'deleted' }],
+    [
+      { id: 'd1', state: 'deleted' },
+      { id: 'r1', state: 'active' },
+    ],
+    [
+      { id: 'd1', state: 'active' },
+      { id: 'r1', state: 'deleted' },
+    ],
     {
       d1: { expect: { state: 'deleted' }, at: 1000 },
       r1: { expect: { state: 'active' }, at: 1000 },
@@ -1047,6 +1088,168 @@ function boardSyncFixture() {
   call('isStaleResponse', null, 7, 3);
   call('isStaleResponse', { epoch: 3 }, 1, 3);
   call('isStaleResponse', { cursor: 0, epoch: 3 }, 0, 3);
+
+  // Further cases from the iOS port (B1).
+  call('mergeExpected');
+  call(
+    'mergeExpected',
+    { frame: { x: 1, y: 2, w: 10, h: 10, rotation: 0, scale: 1 }, z: 3 },
+    { frame: { x: 5 }, z: 4 },
+  );
+  call(
+    'mergeExpected',
+    { style: { color: 'yellow' } },
+    { style: { locked: true }, content: { type: 'note', text: '集合' } },
+  );
+  call(
+    'mergeExpected',
+    {
+      content: {
+        type: 'stroke',
+        tool: 'pen',
+        points: [
+          [0, 0],
+          [1, 1],
+        ],
+      },
+    },
+    { content: { points: [[2, 2]] } },
+  );
+  call('mergeExpected', { z: 1 }, { frame: { x: 1, y: 2 } });
+  call('mergeExpected', { tags: ['a', 'b'] }, { tags: ['c'] });
+
+  const NOW = Date.parse('2026-11-27T08:00:00Z');
+  const TTL = boardPending.PENDING_TTL;
+  const frame = (x, y, w = 160, h = 120) => ({ x, y, w, h, rotation: 0, scale: 1 });
+  const item = (id, fields = {}) => ({
+    id,
+    kind: 'boardItem',
+    state: 'active',
+    generation: 0,
+    boardId: 'default-board',
+    frame: frame(0, 0),
+    z: 1,
+    content: { type: 'note', text: id },
+    style: { color: 'yellow' },
+    linkedActivityId: null,
+    ...fields,
+  });
+  const server = [
+    item('a', { frame: frame(10, 20) }),
+    item('b', { frame: frame(300, 40), z: 2 }),
+    item('c', { state: 'deleted', generation: 1, z: 3 }),
+  ];
+  const fresh = NOW - 1000;
+  const expired = NOW - TTL - 1;
+  // Not reflected yet: the local copy replaces the server's in place.
+  recordReconcile(
+    server,
+    [item('a', { frame: frame(80, 90) }), item('b', { frame: frame(300, 40), z: 2 })],
+    { a: { expect: { frame: { x: 80, y: 90 } }, at: fresh } },
+    NOW,
+  );
+  // A difference of 0.02 is a change; 0.005 is not.
+  recordReconcile(
+    [item('a', { z: 3.02 })],
+    [item('a', { z: 3 })],
+    { a: { expect: { z: 3 }, at: fresh } },
+    NOW,
+  );
+  recordReconcile(
+    [item('a', { z: 3.005 })],
+    [item('a', { z: 3 })],
+    { a: { expect: { z: 3 }, at: fresh } },
+    NOW,
+  );
+  // A number never matches a string; a missing value matches null.
+  recordReconcile(
+    [item('a', { z: '3' }), item('b')],
+    [item('a', { z: 3 }), item('b', { linkedActivityId: null })],
+    {
+      a: { expect: { z: 3 }, at: fresh },
+      b: { expect: { linkedActivityId: null }, at: fresh },
+    },
+    NOW,
+  );
+  // A group the server copy lacks does not match.
+  recordReconcile(
+    [{ id: 'a', state: 'active' }],
+    [item('a')],
+    { a: { expect: { linkedActivityId: null, frame: { x: 0 } }, at: fresh } },
+    NOW,
+  );
+  // Only the listed fields of a group are compared; arrays are compared whole.
+  recordReconcile(
+    [
+      item('a', { style: { color: 'yellow', locked: true, size: 'M' } }),
+      item('b', {
+        content: {
+          type: 'stroke',
+          tool: 'pen',
+          points: [
+            [0, 0],
+            [4, 4],
+          ],
+        },
+      }),
+    ],
+    [
+      item('a', { style: { color: 'yellow', locked: true } }),
+      item('b', {
+        content: {
+          type: 'stroke',
+          tool: 'pen',
+          points: [
+            [0, 0],
+            [5, 5],
+          ],
+        },
+      }),
+    ],
+    {
+      a: { expect: { style: { color: 'yellow', locked: true } }, at: fresh },
+      b: {
+        expect: {
+          content: {
+            type: 'stroke',
+            tool: 'pen',
+            points: [
+              [0, 0],
+              [5, 5],
+            ],
+          },
+        },
+        at: fresh,
+      },
+    },
+    NOW,
+  );
+  // New local items the server has not returned: fresh ones are appended, expired
+  // or unknown ones dropped.
+  recordReconcile(
+    server,
+    [item('new-1'), item('new-3'), item('a')],
+    {
+      'new-1': { expect: { state: 'active' }, at: fresh },
+      'new-3': { expect: { state: 'active' }, at: expired },
+      gone: { expect: { state: 'active' }, at: fresh },
+    },
+    NOW,
+  );
+  // Matched and expired at once: forgotten either way.
+  recordReconcile(
+    server,
+    [item('b', { frame: frame(300, 40), z: 2 })],
+    { b: { expect: { z: 2 }, at: expired } },
+    NOW,
+  );
+
+  call('isStaleResponse', { items: [], cursor: 3, epoch: 1 }, 5, 1);
+  call('isStaleResponse', { items: [], cursor: 3, epoch: 1 }, 5, null);
+  call('isStaleResponse', { items: [], cursor: 3, epoch: 2 }, 5, 1);
+  call('isStaleResponse', { items: [], epoch: 1 }, 5, 1);
+  call('isStaleResponse', { items: [], cursor: 3 }, 5, 1);
+  call('isStaleResponse', { items: [], cursor: 3, epoch: 0 }, 5, 0);
 
   return {
     ...header(

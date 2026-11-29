@@ -118,6 +118,7 @@ struct MapPinItem: Identifiable {
   var id: String
   var place: JSON
   var favorite: JSON?
+  var order: Int? = nil
 }
 struct TripMapView: View {
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -135,33 +136,18 @@ struct TripMapView: View {
   @State private var groups: [[String]] = []
   @State private var clusterList: [MapPinItem] = []
   @State private var showClusterList = false
-  @State private var filter: String?
-  @State private var lastMark: JSON = .null
+  @State private var filter = MapFilter()
+  @State private var showingLegend = false
   @State private var pendingActivityPlace: JSON?
-  var pins: [MapPinItem] {
-    store.objects.filter {
-      $0["state"].string == "active" && ["activity", "favorite"].contains($0["kind"].string)
-    }.compactMap { o in
-      let p = o["kind"].string == "favorite" ? o["payload"] : o["payload"]["place"]
-      return Coordinates.coordinate(p) == nil
-        ? nil : MapPinItem(id: o.id, place: p, favorite: o["kind"].string == "favorite" ? o : nil)
-    }
-  }
-  var favorites: [JSON] {
-    store.objects.filter { $0["kind"].string == "favorite" && $0["state"].string == "active" }
-  }
-  var favoriteMarkDraftKey: String { "\(store.selectedTrip ?? ""):last-favorite-mark" }
-  var defaultMark: JSON { .object(["icon": .string("circle"), "color": .string(store.user["preferences"]["palette"].string == "atlas" ? "blue" : "green")]) }
+  let defaultMark: JSON = .object(["icon": .string("star"), "color": .string("amber")])
   func mark(_ pin: MapPinItem) -> JSON { pin.favorite?["payload"]["mark"].isNull == false ? pin.favorite!["payload"]["mark"] : defaultMark }
-  var presets: [JSON] { store.objects.filter { $0["kind"].string == "markPreset" && $0["state"].string == "active" }.sorted { $0["payload"]["order"].number < $1["payload"]["order"].number } }
-  var visiblePins: [MapPinItem] { pins.filter { $0.favorite == nil || filter == nil || FavoriteMark.key(mark($0)) == filter } }
-  var displayedGroups: [[MapPinItem]] {
+  func displayedGroups(for visiblePins: [MapPinItem]) -> [[MapPinItem]] {
     let lookup = Dictionary(uniqueKeysWithValues: visiblePins.map { ($0.id, $0) })
     let covered = Set(groups.flatMap { $0 })
     return groups.map { $0.compactMap { lookup[$0] } }.filter { !$0.isEmpty } + visiblePins.filter { !covered.contains($0.id) }.map { [$0] }
   }
-  func cluster(_ proxy: MapProxy) {
-    let points = visiblePins.compactMap { pin -> ClusterPoint? in
+  func cluster(_ proxy: MapProxy, pins: [MapPinItem]) {
+    let points = pins.compactMap { pin -> ClusterPoint? in
       guard let coordinate = Coordinates.coordinate(pin.place), let point = proxy.convert(coordinate, to: .local) else { return nil }
       return ClusterPoint(id: pin.id, x: point.x, y: point.y, mark: FavoriteMark.key(mark(pin)), priority: pin.favorite == nil || selected?.id == pin.id ? 1 : 0)
     }
@@ -180,14 +166,14 @@ struct TripMapView: View {
     guard !coordinates.isEmpty else { return nil }
     return CLLocationCoordinate2D(latitude: coordinates.map(\.latitude).reduce(0,+) / Double(coordinates.count), longitude: coordinates.map(\.longitude).reduce(0,+) / Double(coordinates.count))
   }
-  func groupName(_ group: [MapPinItem]) -> String {
+  func groupName(_ group: [MapPinItem], presets: [JSON]) -> String {
     if group.count == 1 { return String(group[0].place["name"].string.prefix(8)) + (group[0].place["name"].string.count > 8 ? "…" : "") }
     let keys = Set(group.map { FavoriteMark.key(mark($0)) })
     return keys.count == 1 ? presets.first { FavoriteMark.key($0["payload"]) == keys.first! }?["payload"]["name"].string ?? "" : ""
   }
-  func fitInitialCamera() {
+  func fitInitialCamera(places: [JSON]) {
     guard fittedTrip != store.selectedTrip else { return }
-    let points = pins.compactMap { Coordinates.coordinate($0.place) }
+    let points = places.compactMap(Coordinates.coordinate)
     guard !points.isEmpty else { return }
     let minLat = points.map(\.latitude).min()!
     let maxLat = points.map(\.latitude).max()!
@@ -202,19 +188,36 @@ struct TripMapView: View {
     fittedTrip = store.selectedTrip
   }
   var body: some View {
+    let result = MapFilterResult(filter: filter, objects: store.objects, days: store.days)
+    let pins = result.activities.compactMap { activity in
+      MapFilterResult.isLocated(activity.place)
+        ? MapPinItem(id: activity.object.id, place: activity.place, favorite: nil, order: activity.order)
+        : nil
+    } + result.favoritePins.map { MapPinItem(id: $0.id, place: $0["payload"], favorite: $0) }
     VStack(spacing: 0) {
-      Text(store.trip["name"].string).font(.subheadline).foregroundStyle(palette.muted).frame(
-        maxWidth: .infinity, alignment: .leading
-      ).padding(.horizontal).padding(.bottom, 8)
+      HStack {
+        Text(store.trip["name"].string).font(.subheadline).foregroundStyle(palette.muted)
+        Spacer()
+        if !result.legend.isEmpty {
+          Button {
+            showingLegend = true
+          } label: {
+            Label(
+              "图例 \(result.legend.count)",
+              systemImage: result.mark == nil ? "tag" : "tag.fill"
+            )
+            .font(.subheadline)
+            .padding(.horizontal, 5)
+            .frame(minHeight: 44)
+          }
+          .accessibilityLabel("标记图例")
+          .accessibilityValue("\(result.legend.count) 个预设")
+          .accessibilityIdentifier("map.legend")
+        }
+      }.padding(.horizontal)
       MapReader { proxy in
       Map(position: $camera) {
-        ForEach(
-          store.objects.filter {
-            $0["kind"].string == "route" && $0["state"].string == "active"
-              && $0["payload"]["path"].array.count > 1
-              && RouteSignature.isCurrent($0, objects: store.objects)
-          }
-        ) { route in
+        ForEach(result.routes) { route in
           MapPolyline(
             coordinates: route["payload"]["path"].array.compactMap { pair in
               let c = pair.array
@@ -224,17 +227,17 @@ struct TripMapView: View {
             }
           ).stroke(FavoriteMark.color(.object(["color": .string(store.user["preferences"]["palette"].string == "atlas" ? "blue" : "green")])), lineWidth: 4)
         }
-        ForEach(displayedGroups, id: \.first!.id) { group in
+        ForEach(displayedGroups(for: pins), id: \.first!.id) { group in
           if let first = group.first, let c = groupCoordinate(group) {
-            Annotation(groupName(group), coordinate: c) {
+            Annotation(groupName(group, presets: result.presets), coordinate: c) {
               Button { openGroup(group) } label: {
                 HStack(spacing: 1) {
-                  if first.favorite == nil { Text("\((pins.filter { $0.favorite == nil }.firstIndex { $0.id == first.id } ?? 0) + 1)").font(.headline).foregroundStyle(.white).frame(width: 26, height: 26).background(palette.accent, in: Circle()) }
+                  if let order = first.order { Text("\(order)").font(.headline).foregroundStyle(.white).frame(width: 26, height: 26).background(palette.accent, in: Circle()) }
                   else { ForEach(Array(Dictionary(grouping: group, by: { FavoriteMark.key(mark($0)) }).values.sorted { $0.count > $1.count }.prefix(3)), id: \.first!.id) { values in FavoriteMarkBadge(mark: mark(values[0])) } }
                   if group.count > 1 { Text("\(group.count)").font(.caption.bold()).foregroundStyle(.black) }
                 }.font(.title2).padding(3).background(.white, in: Capsule())
-                  .overlay(alignment: .bottomTrailing) { if group.contains(where: { pin in store.objects.contains { $0["kind"].string == "activity" && $0["state"].string == "active" && FavoriteMark.samePlace($0["payload"]["place"], pin.place) } }) { Circle().fill(palette.accent).frame(width: 7, height: 7).overlay(Circle().stroke(.white, lineWidth: 1)) } }
-              }.accessibilityLabel(group.count == 1 ? first.place["name"].string : "\(group.count) 个收藏：\(groupName(group))")
+                  .overlay(alignment: .bottomTrailing) { if group.count == 1, first.favorite != nil, result.isArranged(first.place) { Circle().fill(palette.accent).frame(width: 7, height: 7).overlay(Circle().stroke(.white, lineWidth: 1)) } }
+              }.accessibilityLabel(group.count == 1 ? first.place["name"].string : "\(group.count) 个收藏：\(groupName(group, presets: result.presets))")
             }.annotationTitles(.automatic)
           }
         }
@@ -242,23 +245,20 @@ struct TripMapView: View {
         MapCompass()
         MapScaleView()
       }.frame(minHeight: 230)
-        .onMapCameraChange(frequency: .onEnd) { context in cameraDistance = context.camera.distance; cluster(proxy) }
+        .onMapCameraChange(frequency: .onEnd) { context in cameraDistance = context.camera.distance; cluster(proxy, pins: pins) }
         .animation(reducedMotion ? nil : .easeInOut(duration: 0.15), value: groups)
-        .onChange(of: visiblePins.map { JSON.object(["id": .string($0.id), "place": $0.place, "mark": mark($0), "favorite": .bool($0.favorite != nil)]) }) { _, _ in cluster(proxy) }
-        .onChange(of: selected?.id) { _, _ in cluster(proxy) }
+        .onChange(of: pins.map { JSON.object(["id": .string($0.id), "place": $0.place, "mark": mark($0), "favorite": .bool($0.favorite != nil)]) }) { _, _ in cluster(proxy, pins: pins) }
+        .onChange(of: selected?.id) { _, _ in cluster(proxy, pins: pins) }
       }
       JourneyList {
-        Section("标记") {
-          ScrollView(.horizontal) { HStack { ForEach(Array(Dictionary(grouping: favorites, by: { FavoriteMark.key($0["payload"]["mark"].isNull ? defaultMark : $0["payload"]["mark"]) }).keys.sorted()), id: \.self) { key in
-            let rows = favorites.filter { FavoriteMark.key($0["payload"]["mark"].isNull ? defaultMark : $0["payload"]["mark"]) == key }
-            let mark = rows[0]["payload"]["mark"].isNull ? defaultMark : rows[0]["payload"]["mark"]
-            Button { filter = filter == key ? nil : key } label: { HStack { FavoriteMarkBadge(mark: mark); Text((presets.first { FavoriteMark.key($0["payload"]) == key }?["payload"]["name"].string).flatMap { $0.isEmpty ? nil : $0 } ?? "未命名"); Text("\(rows.count)") } }.buttonStyle(.bordered).tint(filter == key ? palette.accent : palette.muted)
-          } } }
-        }
         Section("收藏地点") {
           Button("管理预设") { managingPresets = true }
-          if favorites.isEmpty { Text("收藏沿途想去的地方").foregroundStyle(palette.muted) }
-          ForEach(favorites) { o in
+          if result.favorites.isEmpty {
+            Text("收藏沿途想去的地方").foregroundStyle(palette.muted)
+          } else if result.visibleFavorites.isEmpty {
+            Text("没有符合筛选条件的收藏").foregroundStyle(palette.muted)
+          }
+          ForEach(result.visibleFavorites) { o in
             Button {
               selected = MapPinItem(id: o.id, place: o["payload"], favorite: o)
               if let c = Coordinates.coordinate(o["payload"]) {
@@ -275,8 +275,15 @@ struct TripMapView: View {
           }
         }
       }.frame(maxHeight: 250)
-    }.onAppear { lastMark = store.draft(favoriteMarkDraftKey); fitInitialCamera() }.onChange(of: pins.map(\.id)) { _, _ in fitInitialCamera() }
+    }.onAppear {
+      fitInitialCamera(places: result.fitPlaces)
+    }.onChange(of: result.fitPlaces) { _, places in
+      fitInitialCamera(places: places)
+    }.onChange(of: result.mark) { _, mark in
+      filter.mark = mark
+    }
       .navigationTitle("地图").navigationBarTitleDisplayMode(.large).toolbar {
+        MapFilterMenu(filter: $filter, legend: result.legend)
         Button {
           searching = true
         } label: {
@@ -312,11 +319,18 @@ struct TripMapView: View {
               pendingActivityPlace = FavoriteMark.placePayload(pin.place)
               selected = nil
             }
-            if let f = favorites.first(where: { $0.id == pin.id || FavoriteMark.samePlace($0["payload"], pin.place) }) {
+            if let f = result.favorites.first(where: {
+              MapFilterResult.placeKey($0["payload"]) == MapFilterResult.placeKey(pin.place)
+            }) {
               Section("标记") {
                 HStack { Text("已收藏"); FavoriteMarkBadge(mark: f["payload"]["mark"].isNull ? defaultMark : f["payload"]["mark"]) }
-                ForEach(presets) { preset in Button {
-                  store.perform { let mark = JSON.object(["icon": preset["payload"]["icon"], "color": preset["payload"]["color"]]); try await store.mutate(object: f, kind: "patch", patch: .object(["mark": mark])); lastMark = mark; try store.setDraft(favoriteMarkDraftKey, mark) }
+                ForEach(result.presets) { preset in Button {
+                  store.perform {
+                    let mark = JSON.object([
+                      "icon": preset["payload"]["icon"], "color": preset["payload"]["color"],
+                    ])
+                    try await store.mutate(object: f, kind: "patch", patch: .object(["mark": mark]))
+                  }
                 } label: { HStack { FavoriteMarkBadge(mark: preset["payload"]); Text(preset["payload"]["name"].string.isEmpty ? "未命名" : preset["payload"]["name"].string) } } }
                 Button("自定义") { customizing = f }
               }
@@ -324,7 +338,8 @@ struct TripMapView: View {
             } else {
               Button("收藏地点") {
                 store.perform {
-                  var place = FavoriteMark.placePayload(pin.place); place["mark"] = lastMark.isNull ? defaultMark : lastMark
+                  var place = FavoriteMark.placePayload(pin.place)
+                  place["mark"] = .null
                   let id = UUID().uuidString
                   try await store.mutate(kind: "create", type: "favorite", patch: place, id: id)
                   selected = MapPinItem(id: id, place: place, favorite: store.objects.first { $0.id == id })
@@ -339,8 +354,14 @@ struct TripMapView: View {
               }
             }
           }.navigationTitle("地点").toolbar { Button("完成") { selected = nil } }
-        }.presentationDetents([.medium, .large]).sheet(item: $customizing) { favorite in FavoriteMarkEditor(favorite: favorite, initial: favorite["payload"]["mark"].isNull ? defaultMark : favorite["payload"]["mark"], onApply: { mark in lastMark = mark; do { try store.setDraft(favoriteMarkDraftKey, mark) } catch { store.error = error.localizedDescription } }) }
+        }.presentationDetents([.medium, .large]).sheet(item: $customizing) { favorite in
+          let mark = favorite["payload"]["mark"]
+          FavoriteMarkEditor(favorite: favorite, initial: mark.isNull ? defaultMark : mark)
+        }
       }.sheet(isPresented: $managingPresets) { MarkPresetManager() }
+      .sheet(isPresented: $showingLegend) {
+        MapLegendSheet(mark: $filter.mark, entries: result.legend)
+      }
       .sheet(isPresented: $showClusterList) { NavigationStack { JourneyList { ForEach(clusterList) { pin in Button { showClusterList = false; selected = pin } label: { HStack { FavoriteMarkBadge(mark: mark(pin)); Text(pin.place["name"].string) } } } }.navigationTitle("收藏地点") } }
       .sheet(item: $newActivity) { place in
         ActivityEditor(dayID: store.days.first?.id ?? "", initialPlace: FavoriteMark.placePayload(place))
@@ -358,10 +379,6 @@ enum FavoriteMark {
   }
   static func symbol(_ mark: JSON) -> String { (icons.contains(mark["icon"].string) ? mark["icon"].string : "circle") + ".fill" }
   static func color(_ mark: JSON) -> Color { { let value = Int(hex[colors.firstIndex(of: mark["color"].string) ?? 0], radix: 16)!; return Color(red: Double((value >> 16) & 255) / 255, green: Double((value >> 8) & 255) / 255, blue: Double(value & 255) / 255) }() }
-  static func samePlace(_ a: JSON, _ b: JSON) -> Bool {
-    if !a["providerPlaceId"].string.isEmpty && !b["providerPlaceId"].string.isEmpty { return a["providerPlaceId"] == b["providerPlaceId"] && a["provider"] == b["provider"] }
-    return !a["lng"].isNull && !b["lng"].isNull && a["lng"] == b["lng"] && a["lat"] == b["lat"]
-  }
   static func key(_ mark: JSON) -> String { mark["icon"].string + ":" + mark["color"].string }
 }
 struct FavoriteMarkBadge: View {
@@ -379,7 +396,6 @@ struct FavoriteMarkEditor: View {
   @State private var name = ""
   @State private var savePreset = false
   @State private var confirm = false
-  var onApply: ((JSON) -> Void)? = nil
   var mark: JSON { .object(["icon": .string(icon), "color": .string(color)]) }
   var used: Int { store.objects.filter { $0["kind"].string == "favorite" && $0["state"].string == "active" && $0["payload"]["mark"] == initial }.count }
   func save() {
@@ -390,7 +406,6 @@ struct FavoriteMarkEditor: View {
       } else if savePreset {
         try await store.mutate(kind: "create", type: "markPreset", patch: .object(["icon": .string(icon), "color": .string(color), "name": .string(String(name.prefix(12)))]))
       }
-      onApply?(mark)
       dismiss()
     }
   }
