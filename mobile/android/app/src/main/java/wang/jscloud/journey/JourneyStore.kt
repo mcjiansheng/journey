@@ -114,6 +114,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         private set
 
     private var account = JSONObject()
+    private val boardViewports = mutableMapOf<String, BoardViewport>()
     private var lease: JSONObject? = null
     private var leaseMono = 0L
     private var leaseWall = 0L
@@ -331,11 +332,19 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         page =
             when (context.s("page", "itinerary")) {
                 "map" -> "地图"
+                "board" -> "白板"
                 "ledger" -> "费用"
                 "settings" -> "旅程设置"
                 else -> "行程"
             }
         selectedDay = context.s("dayId").ifBlank { null }
+        boardViewports.clear()
+        val savedViewports = context.o("board").o("viewports")
+        savedViewports.keys().forEach { bid ->
+            parseBoardViewport(savedViewports.optJSONObject(bid))?.let { vp ->
+                boardViewports["$id:$bid"] = vp
+            }
+        }
         boardSync.resetActiveBoard()
         snapshot = account.o("snapshots").optJSONObject(id)?.let { overlay(it) }
         refreshCurrent()
@@ -354,19 +363,19 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     private fun saveContext() {
         val id = tripId ?: return
         val c = account.o("contexts")
-        c.put(
-            id,
-            obj(
-                "page" to
-                    when (page) {
-                        "地图" -> "map"
-                        "费用" -> "ledger"
-                        "旅程设置" -> "settings"
-                        else -> "itinerary"
-                    },
-                "dayId" to selectedDay,
-            ),
+        val existing = c.optJSONObject(id)?.copyJson() ?: JSONObject()
+        existing.put(
+            "page",
+            when (page) {
+                "地图" -> "map"
+                "白板" -> "board"
+                "费用" -> "ledger"
+                "旅程设置" -> "settings"
+                else -> "itinerary"
+            },
         )
+        existing.put("dayId", selectedDay ?: JSONObject.NULL)
+        c.put(id, existing)
         account.put("contexts", c)
         persist()
     }
@@ -441,6 +450,62 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     fun boards(): List<JSONObject> = activeBoards(objects())
 
     fun deletedBoards(): List<JSONObject> = deletedBoards(objects())
+
+    fun boardViewport(boardId: String): BoardViewport? {
+        val id = tripId ?: return null
+        return boardViewports["$id:$boardId"]
+    }
+
+    fun saveBoardViewport(
+        boardId: String,
+        viewport: BoardViewport,
+        targetTripId: String? = tripId,
+    ) {
+        val id = targetTripId ?: return
+        val roundedK = kotlin.math.round(viewport.k * 1000.0) / 1000.0
+        val normalized =
+            BoardViewport(
+                x = kotlin.math.round(viewport.x),
+                y = kotlin.math.round(viewport.y),
+                k = roundedK,
+            )
+        val key = "$id:$boardId"
+        if (boardViewports[key] == normalized) return
+        boardViewports[key] = normalized
+        launch {
+            val c = account.o("contexts")
+            val tripCtx = c.o(id)
+            val boardCtx = tripCtx.o("board")
+            val viewports = boardCtx.o("viewports")
+            viewports.put(
+                boardId,
+                obj(
+                    "x" to normalized.x.toInt(),
+                    "y" to normalized.y.toInt(),
+                    "k" to normalized.k,
+                ),
+            )
+            boardCtx.put("viewports", viewports)
+            tripCtx.put("board", boardCtx)
+            c.put(id, tripCtx)
+            account.put("contexts", c)
+            persist()
+        }
+    }
+
+    suspend fun ensureDefaultBoard() {
+        val s = snapshot ?: return
+        if (boards().isNotEmpty()) return
+        val hasDefault =
+            s.a("objects").rows().any { it.s("kind") == "board" && it.s("id") == DEFAULT_BOARD_ID }
+        if (hasDefault) return
+        mutate(
+            kind = "create",
+            objectId = DEFAULT_BOARD_ID,
+            objectType = "board",
+            patch = obj("title" to DEFAULT_BOARD_TITLE),
+        )
+    }
 
     suspend fun openBoard(preferredBoardId: String? = null) {
         val id = tripId ?: return

@@ -167,6 +167,182 @@ class SharedFixturesTest {
     }
 
     @Test
+    fun boardViewportAndDisplayConstantsAndRulesMatchTheWebClient() {
+        val boardGeo = Fixtures.load("board-geometry.json")
+        val constants = boardGeo.o("constants")
+
+        assertEquals(constants.getDouble("DEFAULT_ZOOM"), DEFAULT_ZOOM, 1e-9)
+        assertEquals(constants.getDouble("HL_WIDTH"), HL_WIDTH, 1e-9)
+        assertEquals(constants.getDouble("HL_OPACITY"), HL_OPACITY, 1e-9)
+        assertEquals(
+            (0 until constants.a("GALLERY_RATIOS").length()).map { constants.a("GALLERY_RATIOS").getString(it) },
+            GALLERY_RATIOS,
+        )
+        assertEquals(
+            (0 until constants.a("COLORABLE_TYPES").length()).map { constants.a("COLORABLE_TYPES").getString(it) },
+            COLORABLE_TYPES,
+        )
+        assertTrue(Fixtures.same(constants.o("PEN"), JSONObject(PEN)))
+        assertTrue(Fixtures.same(constants.o("HL"), JSONObject(HL)))
+        assertTrue(Fixtures.same(constants.o("NOTE"), JSONObject(NOTE)))
+        assertTrue(Fixtures.same(constants.o("NOTE_NAMES"), JSONObject(NOTE_NAMES)))
+        assertTrue(
+            Fixtures.same(
+                constants.o("GALLERY_PADDING"),
+                JSONObject(GALLERY_PADDING.mapValues { JSONArray(it.value) }),
+            )
+        )
+        fun pairsToJsonArray(pairs: List<Pair<String, String>>) =
+            JSONArray(pairs.map { JSONArray(listOf(it.first, it.second)) })
+        assertTrue(Fixtures.same(constants.a("MAP_STYLES"), pairsToJsonArray(MAP_STYLES)))
+        assertTrue(Fixtures.same(constants.a("IMAGE_FRAMES"), pairsToJsonArray(IMAGE_FRAMES)))
+        val actualVariants = JSONObject()
+        STYLE_VARIANTS.forEach { (k, v) -> actualVariants.put(k, pairsToJsonArray(v)) }
+        assertTrue(Fixtures.same(constants.o("STYLE_VARIANTS"), actualVariants))
+
+        fun toView(obj: JSONObject) =
+            BoardViewport(obj.getDouble("x"), obj.getDouble("y"), obj.getDouble("k"))
+
+        fun toSize(obj: JSONObject) =
+            BoardSize(obj.getDouble("w"), obj.getDouble("h"))
+
+        fun toInsets(obj: JSONObject?) =
+            if (obj == null) BoardInsets()
+            else
+                BoardInsets(
+                    left = obj.optDouble("left", 0.0),
+                    right = obj.optDouble("right", 0.0),
+                    top = obj.optDouble("top", 0.0),
+                    bottom = obj.optDouble("bottom", 0.0),
+                )
+
+        fun pointJson(p: BoardPoint) = obj("x" to p.x, "y" to p.y)
+        fun rectJson(r: BoardRect) = obj("x" to r.x, "y" to r.y, "w" to r.w, "h" to r.h)
+        fun viewJson(v: BoardViewport) = obj("x" to v.x, "y" to v.y, "k" to v.k)
+        fun sizeJson(s: BoardSize) = obj("w" to s.w, "h" to s.h)
+
+        val toWorldCases = Fixtures.cases(boardGeo, "toWorld", "board")
+        assertTrue(toWorldCases.isNotEmpty())
+        for (c in toWorldCases) {
+            val pt = c.args.getJSONObject(0)
+            val actual = pointJson(toWorld(BoardPoint(pt.getDouble("x"), pt.getDouble("y")), toView(c.args.getJSONObject(1))))
+            assertTrue("toWorld ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val toScreenCases = Fixtures.cases(boardGeo, "toScreen", "board")
+        assertTrue(toScreenCases.isNotEmpty())
+        for (c in toScreenCases) {
+            val pt = c.args.getJSONObject(0)
+            val actual = pointJson(toScreen(BoardPoint(pt.getDouble("x"), pt.getDouble("y")), toView(c.args.getJSONObject(1))))
+            assertTrue("toScreen ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val boundsCases = Fixtures.cases(boardGeo, "contentBounds", "board")
+        assertTrue(boundsCases.isNotEmpty())
+        for (c in boundsCases) {
+            val actual = contentBounds(c.args.getJSONArray(0).rows())?.let(::rectJson)
+            assertTrue("contentBounds ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val centerCases = Fixtures.cases(boardGeo, "center", "board")
+        assertTrue(centerCases.isNotEmpty())
+        for (c in centerCases) {
+            val items = c.args.getJSONArray(0).rows()
+            val viewport = if (c.args.length() > 1 && !c.args.isNull(1)) toSize(c.args.getJSONObject(1)) else BoardSize(1200.0, 800.0)
+            val insets = if (c.args.length() > 2 && !c.args.isNull(2)) toInsets(c.args.getJSONObject(2)) else BoardInsets()
+            val maxK = if (c.args.length() > 3 && !c.args.isNull(3)) c.args.getDouble(3) else 1.0
+            val actual = viewJson(center(items, viewport, insets, maxK))
+            assertTrue("center ${c.args}: expected=${c.result}, actual=$actual", Fixtures.same(c.result, actual))
+        }
+
+        val visibleAreaCases = Fixtures.cases(boardGeo, "visibleArea", "board")
+        assertTrue(visibleAreaCases.isNotEmpty())
+        for (c in visibleAreaCases) {
+            val stage = toSize(c.args.getJSONObject(0))
+            val insets = if (c.args.length() > 1 && !c.args.isNull(1)) toInsets(c.args.getJSONObject(1)) else BoardInsets()
+            assertTrue("visibleArea ${c.args}", Fixtures.same(c.result, rectJson(visibleArea(stage, insets))))
+        }
+
+        val topZCases = Fixtures.cases(boardGeo, "topZ", "board")
+        assertTrue(topZCases.isNotEmpty())
+        for (c in topZCases) {
+            assertTrue("topZ ${c.args}", Fixtures.same(c.result, topZ(c.args.getJSONArray(0).rows())))
+        }
+
+        val bottomZCases = Fixtures.cases(boardGeo, "bottomZ", "board")
+        assertTrue(bottomZCases.isNotEmpty())
+        for (c in bottomZCases) {
+            assertTrue("bottomZ ${c.args}", Fixtures.same(c.result, bottomZ(c.args.getJSONArray(0).rows())))
+        }
+
+        val noteColorCases = Fixtures.cases(boardGeo, "noteColor", "board")
+        assertTrue(noteColorCases.isNotEmpty())
+        for (c in noteColorCases) {
+            val input = if (c.args.length() == 0 || c.args.isNull(0)) null else c.args.optString(0)
+            assertEquals("noteColor ${c.args}", c.result, noteColor(input))
+        }
+
+        val strokeLookCases = Fixtures.cases(boardGeo, "strokeLook", "board")
+        assertTrue(strokeLookCases.isNotEmpty())
+        for (c in strokeLookCases) {
+            val tool = if (c.args.isNull(0)) null else c.args.optString(0)
+            val color = if (c.args.length() > 1 && !c.args.isNull(1)) c.args.optString(1) else null
+            val size = if (c.args.length() > 2 && !c.args.isNull(2)) c.args.optDouble(2) else null
+            val look = strokeLook(tool, color, size)
+            val actual = obj("stroke" to look.stroke, "width" to look.width, "opacity" to look.opacity)
+            assertTrue("strokeLook ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val pathDCases = Fixtures.cases(boardGeo, "pathD", "board")
+        assertTrue(pathDCases.isNotEmpty())
+        for (c in pathDCases) {
+            val ptsArr = c.args.getJSONArray(0)
+            val pts = (0 until ptsArr.length()).map { idx ->
+                val p = ptsArr.getJSONArray(idx)
+                p.getDouble(0) to p.getDouble(1)
+            }
+            val actual = serializeStrokeCommands(strokeCommands(pts))
+            assertEquals("pathD ${c.args}", c.result, actual)
+        }
+
+        val framesForCases = Fixtures.cases(boardGeo, "framesFor", "board")
+        assertTrue(framesForCases.isNotEmpty())
+        for (c in framesForCases) {
+            val actual = framesFor(c.args.optJSONObject(0))?.let(::pairsToJsonArray)
+            assertTrue("framesFor ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val variantsForCases = Fixtures.cases(boardGeo, "variantsFor", "board")
+        assertTrue(variantsForCases.isNotEmpty())
+        for (c in variantsForCases) {
+            val actual = variantsFor(c.args.optJSONObject(0))?.let(::pairsToJsonArray)
+            assertTrue("variantsFor ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val ratioValueCases = Fixtures.cases(boardGeo, "ratioValue", "board")
+        assertTrue(ratioValueCases.isNotEmpty())
+        for (c in ratioValueCases) {
+            val r = if (c.args.length() == 0 || c.args.isNull(0)) "1:1" else c.args.optString(0)
+            assertTrue("ratioValue ${c.args}", Fixtures.same(c.result, ratioValue(r)))
+        }
+
+        val gallerySizeCases = Fixtures.cases(boardGeo, "galleryFrameSize", "board")
+        assertTrue(gallerySizeCases.isNotEmpty())
+        for (c in gallerySizeCases) {
+            val w = c.args.getDouble(0)
+            val ratio = if (c.args.isNull(1)) null else c.args.optString(1)
+            val fs = if (c.args.length() > 2 && !c.args.isNull(2)) c.args.optString(2) else "none"
+            assertTrue("galleryFrameSize ${c.args}", Fixtures.same(c.result, sizeJson(galleryFrameSize(w, ratio, fs))))
+        }
+
+        val rotationCases = Fixtures.cases(boardGeo, "itemRotation", "board")
+        assertTrue(rotationCases.isNotEmpty())
+        for (c in rotationCases) {
+            assertTrue("itemRotation ${c.args}", Fixtures.same(c.result, itemRotation(c.args.optJSONObject(0))))
+        }
+    }
+
+    @Test
     fun boardPendingSyncRulesMatchTheWebClient() {
         val boardSync = Fixtures.load("board-sync.json")
         assertEquals(BOARD_PENDING_TTL_MS, boardSync.o("constants").optLong("PENDING_TTL"))
