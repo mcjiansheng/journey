@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -247,7 +248,7 @@ fun JourneyApp(s: JourneyStore, initialInvite: String?) {
             bottomBar = {
                 if (s.tripId != null) {
                     Surface(
-                        modifier = Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp),
+                        modifier = Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp),
                         shape = RoundedCornerShape(32.dp),
                         color = LocalJourneyPalette.current.elevated,
                         border = BorderStroke(1.dp, LocalJourneyPalette.current.border),
@@ -261,6 +262,7 @@ fun JourneyApp(s: JourneyStore, initialInvite: String?) {
                             listOf(
                                 "行程" to Icons.Outlined.EventNote,
                                 "地图" to Icons.Outlined.Map,
+                                "白板" to Icons.AutoMirrored.Outlined.StickyNote2,
                                 "费用" to Icons.Outlined.Payments,
                                 "旅程设置" to Icons.Outlined.Tune,
                             ).forEach { (name, icon) ->
@@ -268,7 +270,7 @@ fun JourneyApp(s: JourneyStore, initialInvite: String?) {
                                     selected = s.page == name,
                                     onClick = { s.page = name },
                                     icon = { Icon(icon, name) },
-                                    label = { Text(name) },
+                                    label = { Text(name, maxLines = 1, softWrap = false) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = MaterialTheme.colorScheme.primary,
                                         selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -349,6 +351,8 @@ fun JourneyApp(s: JourneyStore, initialInvite: String?) {
                                 modal = "activity"
                             },
                         )
+                    s.page == "白板" ->
+                        BoardScreen(s)
                     else ->
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
