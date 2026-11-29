@@ -37,7 +37,320 @@
       "2:1"
     ],
     "HL_WIDTH": 16,
-    "HL_OPACITY": 0.45
+    "HL_OPACITY": 0.45,
+    "PEN": {
+      "default": "var(--ink-default)",
+      "accent": "var(--ink-accent)",
+      "red": "var(--ink-red)",
+      "orange": "var(--ink-orange)",
+      "blue": "var(--ink-blue)",
+      "purple": "var(--ink-purple)"
+    },
+    "HL": {
+      "yellow": "var(--hl-yellow)",
+      "green": "var(--hl-green)",
+      "blue": "var(--hl-blue)",
+      "pink": "var(--hl-pink)"
+    },
+    "NOTE": {
+      "yellow": "var(--note-yellow)",
+      "green": "var(--note-green)",
+      "blue": "var(--note-blue)",
+      "pink": "var(--note-pink)",
+      "purple": "var(--note-purple)",
+      "gray": "var(--note-gray)"
+    },
+    "NOTE_NAMES": {
+      "yellow": "暖黄",
+      "green": "薄荷",
+      "blue": "晴空",
+      "pink": "淡粉",
+      "purple": "香芋",
+      "gray": "浅灰"
+    },
+    "STYLE_VARIANTS": {
+      "note": [
+        [
+          "plain",
+          "纯色"
+        ],
+        [
+          "lined",
+          "横线"
+        ],
+        [
+          "grid",
+          "方格"
+        ],
+        [
+          "kraft",
+          "牛皮纸"
+        ],
+        [
+          "tape",
+          "胶带"
+        ],
+        [
+          "torn",
+          "撕边"
+        ]
+      ],
+      "text": [
+        [
+          "plain",
+          "默认"
+        ],
+        [
+          "hand",
+          "手写"
+        ],
+        [
+          "marker",
+          "荧光底"
+        ],
+        [
+          "outline",
+          "描边"
+        ],
+        [
+          "label",
+          "标签"
+        ]
+      ],
+      "emoji": [
+        [
+          "plain",
+          "原样"
+        ],
+        [
+          "sticker",
+          "贴纸白边"
+        ],
+        [
+          "shadow",
+          "投影"
+        ]
+      ],
+      "todo": [
+        [
+          "plain",
+          "卡片"
+        ],
+        [
+          "paper",
+          "便签纸"
+        ],
+        [
+          "glass",
+          "玻璃"
+        ]
+      ],
+      "section": [
+        [
+          "plain",
+          "浅底"
+        ],
+        [
+          "dashed",
+          "虚线框"
+        ],
+        [
+          "solid",
+          "实色标题"
+        ]
+      ],
+      "countdown": [
+        [
+          "plain",
+          "渐变"
+        ],
+        [
+          "flip",
+          "翻页"
+        ],
+        [
+          "calendar",
+          "日历"
+        ],
+        [
+          "ring",
+          "圆环"
+        ]
+      ],
+      "clock": [
+        [
+          "plain",
+          "表盘"
+        ],
+        [
+          "digital",
+          "数字"
+        ],
+        [
+          "minimal",
+          "极简"
+        ],
+        [
+          "sky",
+          "天色"
+        ]
+      ],
+      "expense": [
+        [
+          "plain",
+          "卡片"
+        ],
+        [
+          "receipt",
+          "小票"
+        ],
+        [
+          "ring",
+          "圆环"
+        ],
+        [
+          "minimal",
+          "极简"
+        ]
+      ],
+      "place": [
+        [
+          "plain",
+          "圆角卡片"
+        ],
+        [
+          "flat",
+          "扁平"
+        ],
+        [
+          "polaroid",
+          "相纸"
+        ],
+        [
+          "outline",
+          "描边"
+        ]
+      ],
+      "places": [
+        [
+          "plain",
+          "圆角卡片"
+        ],
+        [
+          "flat",
+          "扁平"
+        ],
+        [
+          "polaroid",
+          "相纸"
+        ],
+        [
+          "outline",
+          "描边"
+        ]
+      ],
+      "route": [
+        [
+          "plain",
+          "圆角卡片"
+        ],
+        [
+          "flat",
+          "扁平"
+        ],
+        [
+          "polaroid",
+          "相纸"
+        ],
+        [
+          "outline",
+          "描边"
+        ]
+      ]
+    },
+    "MAP_STYLES": [
+      [
+        "standard",
+        "标准"
+      ],
+      [
+        "light",
+        "浅色"
+      ],
+      [
+        "dark",
+        "深色"
+      ],
+      [
+        "satellite",
+        "卫星"
+      ],
+      [
+        "sketch",
+        "手绘"
+      ]
+    ],
+    "IMAGE_FRAMES": [
+      [
+        "none",
+        "无边框"
+      ],
+      [
+        "polaroid",
+        "拍立得"
+      ],
+      [
+        "tape",
+        "胶带"
+      ],
+      [
+        "stamp",
+        "邮票"
+      ],
+      [
+        "circle",
+        "圆形"
+      ],
+      [
+        "card",
+        "卡片"
+      ],
+      [
+        "sticker",
+        "透明贴纸"
+      ]
+    ],
+    "COLORABLE_TYPES": [
+      "note",
+      "todo",
+      "section"
+    ],
+    "GALLERY_PADDING": {
+      "none": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "tape": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "card": [
+        6,
+        6,
+        6,
+        6
+      ],
+      "polaroid": [
+        8,
+        8,
+        30,
+        8
+      ]
+    }
   },
   "cases": [
     {
@@ -3991,6 +4304,606 @@
       "fn": "ratioValue",
       "args": [],
       "result": 1
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        "yellow"
+      ],
+      "result": "yellow"
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        "green"
+      ],
+      "result": "green"
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        "gray"
+      ],
+      "result": "gray"
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        "mint"
+      ],
+      "result": "green"
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        "sky"
+      ],
+      "result": "blue"
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        "lavender"
+      ],
+      "result": "purple"
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        "orange"
+      ],
+      "result": "yellow"
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        "teal"
+      ],
+      "result": "yellow"
+    },
+    {
+      "module": "board",
+      "fn": "noteColor",
+      "args": [
+        null
+      ],
+      "result": "yellow"
+    },
+    {
+      "module": "board",
+      "fn": "strokeLook",
+      "args": [
+        "pen",
+        "red",
+        6
+      ],
+      "result": {
+        "stroke": "var(--ink-red)",
+        "width": 6,
+        "opacity": 1
+      }
+    },
+    {
+      "module": "board",
+      "fn": "strokeLook",
+      "args": [
+        "pen",
+        "unknown",
+        null
+      ],
+      "result": {
+        "stroke": "var(--ink-default)",
+        "width": 4,
+        "opacity": 1
+      }
+    },
+    {
+      "module": "board",
+      "fn": "strokeLook",
+      "args": [
+        "pen",
+        null,
+        null
+      ],
+      "result": {
+        "stroke": "var(--ink-default)",
+        "width": 4,
+        "opacity": 1
+      }
+    },
+    {
+      "module": "board",
+      "fn": "strokeLook",
+      "args": [
+        "highlighter",
+        "pink",
+        10
+      ],
+      "result": {
+        "stroke": "var(--hl-pink)",
+        "width": 16,
+        "opacity": 0.45
+      }
+    },
+    {
+      "module": "board",
+      "fn": "strokeLook",
+      "args": [
+        "highlighter",
+        "unknown",
+        3
+      ],
+      "result": {
+        "stroke": "var(--hl-yellow)",
+        "width": 16,
+        "opacity": 0.45
+      }
+    },
+    {
+      "module": "board",
+      "fn": "pathD",
+      "args": [
+        []
+      ],
+      "result": ""
+    },
+    {
+      "module": "board",
+      "fn": "pathD",
+      "args": [
+        [
+          [
+            3,
+            4
+          ]
+        ]
+      ],
+      "result": "M3 4l0.01 0"
+    },
+    {
+      "module": "board",
+      "fn": "pathD",
+      "args": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            5
+          ]
+        ]
+      ],
+      "result": "M0 0L10 5"
+    },
+    {
+      "module": "board",
+      "fn": "pathD",
+      "args": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            0
+          ],
+          [
+            10,
+            10
+          ],
+          [
+            20,
+            15.5
+          ]
+        ]
+      ],
+      "result": "M0 0Q10 0 10 5Q10 10 15 12.75L20 15.5"
+    },
+    {
+      "module": "board",
+      "fn": "pathD",
+      "args": [
+        [
+          [
+            -5.25,
+            2
+          ],
+          [
+            0,
+            7
+          ],
+          [
+            4.5,
+            3
+          ],
+          [
+            9,
+            9
+          ],
+          [
+            12,
+            -1
+          ]
+        ]
+      ],
+      "result": "M-5.25 2Q0 7 2.25 5Q4.5 3 6.75 6Q9 9 10.5 4L12 -1"
+    },
+    {
+      "module": "board",
+      "fn": "framesFor",
+      "args": [
+        {
+          "content": {
+            "type": "image"
+          }
+        }
+      ],
+      "result": [
+        [
+          "none",
+          "无边框"
+        ],
+        [
+          "polaroid",
+          "拍立得"
+        ],
+        [
+          "tape",
+          "胶带"
+        ],
+        [
+          "stamp",
+          "邮票"
+        ],
+        [
+          "circle",
+          "圆形"
+        ],
+        [
+          "card",
+          "卡片"
+        ],
+        [
+          "sticker",
+          "透明贴纸"
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "framesFor",
+      "args": [
+        {
+          "content": {
+            "type": "gallery"
+          }
+        }
+      ],
+      "result": [
+        [
+          "none",
+          "无边框"
+        ],
+        [
+          "polaroid",
+          "拍立得"
+        ],
+        [
+          "tape",
+          "胶带"
+        ],
+        [
+          "card",
+          "卡片"
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "framesFor",
+      "args": [
+        {
+          "content": {
+            "type": "note"
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "module": "board",
+      "fn": "framesFor",
+      "args": [
+        {}
+      ],
+      "result": null
+    },
+    {
+      "module": "board",
+      "fn": "variantsFor",
+      "args": [
+        {
+          "content": {
+            "type": "note"
+          }
+        }
+      ],
+      "result": [
+        [
+          "plain",
+          "纯色"
+        ],
+        [
+          "lined",
+          "横线"
+        ],
+        [
+          "grid",
+          "方格"
+        ],
+        [
+          "kraft",
+          "牛皮纸"
+        ],
+        [
+          "tape",
+          "胶带"
+        ],
+        [
+          "torn",
+          "撕边"
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "variantsFor",
+      "args": [
+        {
+          "content": {
+            "type": "text"
+          }
+        }
+      ],
+      "result": [
+        [
+          "plain",
+          "默认"
+        ],
+        [
+          "hand",
+          "手写"
+        ],
+        [
+          "marker",
+          "荧光底"
+        ],
+        [
+          "outline",
+          "描边"
+        ],
+        [
+          "label",
+          "标签"
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "variantsFor",
+      "args": [
+        {
+          "content": {
+            "type": "widget",
+            "kind": "countdown"
+          }
+        }
+      ],
+      "result": [
+        [
+          "plain",
+          "渐变"
+        ],
+        [
+          "flip",
+          "翻页"
+        ],
+        [
+          "calendar",
+          "日历"
+        ],
+        [
+          "ring",
+          "圆环"
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "variantsFor",
+      "args": [
+        {
+          "content": {
+            "type": "widget",
+            "kind": "place"
+          }
+        }
+      ],
+      "result": [
+        [
+          "plain",
+          "圆角卡片"
+        ],
+        [
+          "flat",
+          "扁平"
+        ],
+        [
+          "polaroid",
+          "相纸"
+        ],
+        [
+          "outline",
+          "描边"
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "variantsFor",
+      "args": [
+        {
+          "content": {
+            "type": "widget",
+            "kind": "activity"
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "module": "board",
+      "fn": "variantsFor",
+      "args": [
+        {
+          "content": {
+            "type": "stroke"
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "module": "board",
+      "fn": "variantsFor",
+      "args": [
+        {}
+      ],
+      "result": null
+    },
+    {
+      "module": "board",
+      "fn": "galleryFrameSize",
+      "args": [
+        300,
+        "4:3",
+        "none"
+      ],
+      "result": {
+        "w": 300,
+        "h": 225
+      }
+    },
+    {
+      "module": "board",
+      "fn": "galleryFrameSize",
+      "args": [
+        300,
+        "3:4",
+        "polaroid"
+      ],
+      "result": {
+        "w": 300,
+        "h": 417
+      }
+    },
+    {
+      "module": "board",
+      "fn": "galleryFrameSize",
+      "args": [
+        61.6,
+        "16:9",
+        "card"
+      ],
+      "result": {
+        "w": 62,
+        "h": 40
+      }
+    },
+    {
+      "module": "board",
+      "fn": "galleryFrameSize",
+      "args": [
+        30,
+        "1:1",
+        "tape"
+      ],
+      "result": {
+        "w": 30,
+        "h": 40
+      }
+    },
+    {
+      "module": "board",
+      "fn": "galleryFrameSize",
+      "args": [
+        200,
+        "bad",
+        "unknown"
+      ],
+      "result": {
+        "w": 200,
+        "h": 200
+      }
+    },
+    {
+      "module": "board",
+      "fn": "itemRotation",
+      "args": [
+        {
+          "frame": {
+            "rotation": 15
+          },
+          "style": {
+            "tilt": -4
+          }
+        }
+      ],
+      "result": 15
+    },
+    {
+      "module": "board",
+      "fn": "itemRotation",
+      "args": [
+        {
+          "frame": {
+            "rotation": 0
+          },
+          "style": {
+            "tilt": -4
+          }
+        }
+      ],
+      "result": -4
+    },
+    {
+      "module": "board",
+      "fn": "itemRotation",
+      "args": [
+        {
+          "frame": {}
+        }
+      ],
+      "result": 0
+    },
+    {
+      "module": "board",
+      "fn": "itemRotation",
+      "args": [
+        {}
+      ],
+      "result": 0
     },
     {
       "module": "board-geometry",

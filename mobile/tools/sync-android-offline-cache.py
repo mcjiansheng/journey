@@ -15,6 +15,12 @@ Gradle cache at <main>/.local/gradle-home. After a package adds a dependency:
 
 Works from the main checkout or any worktree (the main checkout is found via
 `git rev-parse --git-common-dir`). Existing links are never changed.
+
+Gradle deletes cache files it has not used for about 30 days. A link whose file
+was deleted is "dangling": the offline build fails as soon as a task needs it.
+--check reports dangling links too. Building online again with the same
+GRADLE_USER_HOME downloads the files back to the same paths (the directory name
+is the file's SHA-1), which repairs the links; §3.1 also turns that cleanup off.
 """
 import argparse
 import os
@@ -44,6 +50,7 @@ def main() -> int:
         return 2
 
     missing = []
+    dangling = sorted(p for p in repo.rglob("*") if p.is_symlink() and not p.exists())
     # files-2.1/<group>/<module>/<version>/<sha1>/<file>
     for group in sorted(p for p in files.iterdir() if p.is_dir()):
         for module in sorted(p for p in group.iterdir() if p.is_dir()):
@@ -54,17 +61,26 @@ def main() -> int:
                         if not link.exists() and not link.is_symlink():
                             missing.append((link, artifact))
 
+    def report_dangling():
+        for link in dangling:
+            print(f"dangling: {link.relative_to(repo)}")
+        print(f"{len(dangling)} link(s) in {repo} point to deleted cache files")
+
     if args.check:
         for link, _ in missing:
             print(f"missing: {link.relative_to(repo)}")
         print(f"{len(missing)} artifact(s) missing from {repo}")
-        return 1 if missing else 0
+        report_dangling()
+        return 1 if missing or dangling else 0
 
     for link, artifact in missing:
         link.parent.mkdir(parents=True, exist_ok=True)
         os.symlink(artifact, link)
     print(f"linked {len(missing)} artifact(s) into {repo}")
-    return 0
+    if dangling:
+        report_dangling()
+        print("Build online again with this GRADLE_USER_HOME (see §3.1) to download them back.")
+    return 1 if dangling else 0
 
 
 if __name__ == "__main__":

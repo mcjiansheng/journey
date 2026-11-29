@@ -555,6 +555,47 @@ function boardGeometryFixture() {
     8,
   );
 
+  // Display rules the canvas needs (B2): colours by token name, stroke looks,
+  // the smoothed stroke path, style variants and frames per item, gallery size.
+  for (const c of ['yellow', 'green', 'gray', 'mint', 'sky', 'lavender', 'orange', 'teal', undefined])
+    b.call('noteColor', c);
+  b.call('strokeLook', 'pen', 'red', 6);
+  b.call('strokeLook', 'pen', 'unknown', undefined);
+  b.call('strokeLook', 'pen', undefined, undefined);
+  b.call('strokeLook', 'highlighter', 'pink', 10);
+  b.call('strokeLook', 'highlighter', 'unknown', 3);
+  b.call('pathD', []);
+  b.call('pathD', [[3, 4]]);
+  b.call('pathD', [[0, 0], [10, 5]]);
+  b.call('pathD', [[0, 0], [10, 0], [10, 10], [20, 15.5]]);
+  b.call('pathD', [[-5.25, 2], [0, 7], [4.5, 3], [9, 9], [12, -1]]);
+  for (const item of [
+    { content: { type: 'image' } },
+    { content: { type: 'gallery' } },
+    { content: { type: 'note' } },
+    {},
+  ])
+    b.call('framesFor', item);
+  for (const item of [
+    { content: { type: 'note' } },
+    { content: { type: 'text' } },
+    { content: { type: 'widget', kind: 'countdown' } },
+    { content: { type: 'widget', kind: 'place' } },
+    { content: { type: 'widget', kind: 'activity' } },
+    { content: { type: 'stroke' } },
+    {},
+  ])
+    b.call('variantsFor', item);
+  b.call('galleryFrameSize', 300, '4:3', 'none');
+  b.call('galleryFrameSize', 300, '3:4', 'polaroid');
+  b.call('galleryFrameSize', 61.6, '16:9', 'card');
+  b.call('galleryFrameSize', 30, '1:1', 'tape');
+  b.call('galleryFrameSize', 200, 'bad', 'unknown');
+  b.call('itemRotation', { frame: { rotation: 15 }, style: { tilt: -4 } });
+  b.call('itemRotation', { frame: { rotation: 0 }, style: { tilt: -4 } });
+  b.call('itemRotation', { frame: {} });
+  b.call('itemRotation', {});
+
   return {
     ...header(['app/src/board.js', 'app/src/board-geometry.js']),
     constants: {
@@ -564,6 +605,15 @@ function boardGeometryFixture() {
       GALLERY_SNAP_RATIOS: json(geo.GALLERY_SNAP_RATIOS),
       HL_WIDTH: board.HL_WIDTH,
       HL_OPACITY: board.HL_OPACITY,
+      PEN: json(board.PEN),
+      HL: json(board.HL),
+      NOTE: json(board.NOTE),
+      NOTE_NAMES: json(board.NOTE_NAMES),
+      STYLE_VARIANTS: json(board.STYLE_VARIANTS),
+      MAP_STYLES: json(board.MAP_STYLES),
+      IMAGE_FRAMES: json(board.IMAGE_FRAMES),
+      COLORABLE_TYPES: json(board.COLORABLE_TYPES),
+      GALLERY_PADDING: json(board.GALLERY_PADDING),
     },
     cases: [
       ...b.cases.map((c) => ({ module: 'board', ...c })),
