@@ -309,12 +309,7 @@ struct TripMapView: View {
         }
       ) { pin in
         NavigationStack {
-          JourneyForm {
-            Section {
-              Text(pin.place["name"].string).font(.title2)
-              Text(pin.place["address"].string).foregroundStyle(palette.muted)
-            }
-            PlaceInformationView(place: pin.place)
+          PlaceInformationView(place: pin.place) {
             Button("添加到行程") {
               pendingActivityPlace = FavoriteMark.placePayload(pin.place)
               selected = nil

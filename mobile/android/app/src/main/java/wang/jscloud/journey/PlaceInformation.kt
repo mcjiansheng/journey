@@ -74,7 +74,55 @@ fun safePlaceUrl(value: Any?): String {
     if (!httpSchemePrefix.containsMatchIn(candidate)) return ""
     val parsed = candidate.toHttpUrlOrNull() ?: return ""
     if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return ""
-    return parsed.toString()
+    val host = normalizeIpv4Host(parsed.host) ?: return ""
+    val builder = parsed.newBuilder().host(host)
+    parsed.encodedFragment?.let { fragment ->
+        // OkHttp leaves Unicode and spaces in fragments; URL.href percent-encodes them.
+        val encoded = buildString {
+            for (byte in fragment.toByteArray(Charsets.UTF_8)) {
+                val code = byte.toInt() and 0xFF
+                if (code > 0x20 && code < 0x7F && code.toChar() !in "\"<>`") {
+                    append(code.toChar())
+                } else {
+                    append('%')
+                    append("0123456789ABCDEF"[code ushr 4])
+                    append("0123456789ABCDEF"[code and 0x0F])
+                }
+            }
+        }
+        builder.encodedFragment(encoded)
+    }
+    return builder.build().toString()
+}
+
+// WHATWG URLs accept one to four IPv4 parts, including hexadecimal and octal parts.
+private fun normalizeIpv4Host(host: String): String? {
+    fun number(part: String): Long? {
+        val (digits, radix) =
+            when {
+                part.startsWith("0x") -> part.drop(2) to 16
+                part.length > 1 && part.startsWith('0') -> part.drop(1) to 8
+                else -> part to 10
+            }
+        if (part.isEmpty()) return null
+        if (digits.isEmpty()) return 0L
+        if (!digits.all { it in '0'..('0' + minOf(radix, 10) - 1) || radix == 16 && it in 'a'..'f' }) {
+            return null
+        }
+        return digits.toLongOrNull(radix) ?: 0x1_0000_0000L
+    }
+
+    val parts = host.removeSuffix(".").split('.')
+    val last = parts.last()
+    if (number(last) == null && !(last.isNotEmpty() && last.all { it in '0'..'9' })) return host
+    if (parts.size > 4) return null
+    val numbers = parts.map { number(it) ?: return null }
+    if (numbers.dropLast(1).any { it > 255 } || numbers.last() >= (1L shl (8 * (5 - parts.size)))) {
+        return null
+    }
+    var address = numbers.last()
+    for (i in 0 until numbers.size - 1) address += numbers[i] shl (8 * (3 - i))
+    return (3 downTo 0).joinToString(".") { ((address shr (8 * it)) and 255).toString() }
 }
 
 private fun photoUrl(value: Any?): String {
@@ -116,8 +164,9 @@ fun normalizePlaceInformation(poi: JSONObject? = null): JSONObject {
     val detail =
         listOf("scenic", "dining", "cinema", "hotel")
             .asSequence()
-            .mapNotNull { p.optJSONObject(it) }
-            .firstOrNull() ?: JSONObject()
+            .map { p.opt(it) }
+            // JS also selects arrays as objects, so an array prevents later detail fields winning.
+            .firstOrNull { it is JSONObject || it is JSONArray } as? JSONObject ?: JSONObject()
 
     val photos = mutableListOf<JSONObject>()
     fun collectPhotos(array: JSONArray?) {
