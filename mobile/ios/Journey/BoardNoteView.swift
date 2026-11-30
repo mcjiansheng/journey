@@ -6,6 +6,7 @@ struct BoardNoteView: View {
   let item: JSON
   let size: CGSize
 
+  private var text: String { item["content"]["text"].string }
   private var variant: String { BoardDisplay.variant(item) }
   private var fontSize: CGFloat {
     switch item["style"]["fontSize"].string {
@@ -24,10 +25,11 @@ struct BoardNoteView: View {
       BoardPaperShape(variant: variant).fill(paper)
       BoardPaperPattern(variant: variant, spacing: fontSize * 1.45)
         .clipShape(BoardPaperShape(variant: variant))
-      Text(item["content"]["text"].string)
+      Text(text.isEmpty ? "写点什么" : text)
         .font(.system(size: fontSize))
         .lineSpacing(fontSize * 0.2)
-        .foregroundStyle(variant == "kraft" ? Color(red: 60 / 255, green: 42 / 255, blue: 22 / 255) : palette.text)
+        .foregroundStyle(text.isEmpty ? palette.muted
+          : variant == "kraft" ? Color(red: 60 / 255, green: 42 / 255, blue: 22 / 255) : palette.text)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(EdgeInsets(top: variant == "tape" ? 24 : 16, leading: 16, bottom: 16, trailing: 16))
         .clipped()
@@ -44,6 +46,6 @@ struct BoardNoteView: View {
       }
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("便签，\(item["content"]["text"].string)")
+    .accessibilityLabel("便签，\(text.isEmpty ? "写点什么" : text)")
   }
 }

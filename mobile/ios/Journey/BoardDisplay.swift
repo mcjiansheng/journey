@@ -32,7 +32,8 @@ enum BoardDisplay {
   static let mapStyles = [["standard", "标准"], ["light", "浅色"], ["dark", "深色"], ["satellite", "卫星"], ["sketch", "手绘"]]
   static let colorableTypes = ["note", "todo", "section"]
   private static let noteAliases = ["mint": "green", "sky": "blue", "lavender": "purple", "orange": "yellow"]
-  private static let widgetSizes = [
+  static let widgetSizes = ["S": [168, 168], "M": [352, 168], "L": [352, 352]]
+  static let widgetKinds = [
     "activity": ["S", "M"], "day": ["S", "M", "L"], "place": ["S", "M"], "route": ["M", "L"],
     "countdown": ["S", "M"], "clock": ["S", "M"], "expense": ["S", "M"], "places": ["M", "L"],
   ]
@@ -43,7 +44,11 @@ enum BoardDisplay {
     BoardItems.active(items).filter { item in
       let type = item["content"]["type"].string
       return type != "link" && type != "shape"
-    }.sorted { $0["z"].number < $1["z"].number }
+    }.enumerated().sorted { left, right in
+      let leftZ = left.element["z"].number
+      let rightZ = right.element["z"].number
+      return leftZ == rightZ ? left.offset < right.offset : leftZ < rightZ
+    }.map(\.element)
   }
 
   private static func tokens(_ prefix: String, _ names: [String]) -> [String: String] {
@@ -97,7 +102,7 @@ enum BoardDisplay {
   }
 
   static func widgetSize(_ item: JSON) -> String {
-    let allowed = widgetSizes[item["content"]["kind"].string] ?? ["S"]
+    let allowed = widgetKinds[item["content"]["kind"].string] ?? ["S"]
     let size = item["style"]["size"].string
     return allowed.contains(size) ? size : allowed[0]
   }
@@ -139,7 +144,7 @@ extension DesignTokens.Colors {
     case "note-purple": notePurple
     case "note-gray": noteGray
     case "ink-accent": primary
-    case "ink-red": danger
+    case "ink-red": inkRed
     case "ink-orange": inkOrange
     case "ink-blue": inkBlue
     case "ink-purple": inkPurple
@@ -147,7 +152,7 @@ extension DesignTokens.Colors {
     case "hl-green": hlGreen
     case "hl-blue": hlBlue
     case "hl-pink": hlPink
-    case "ink-default": text
+    case "ink-default", "text": text
     default: text
     }
   }

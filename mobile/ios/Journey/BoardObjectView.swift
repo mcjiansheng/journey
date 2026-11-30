@@ -6,8 +6,16 @@ struct BoardObjectView: View {
   let item: JSON
   let size: CGSize
   let zoom: CGFloat
+  let imageZoom: CGFloat
   let tripID: String
+  let accountID: String
   let baseURL: String
+  @Binding var galleryIndex: Int
+  let playback: BoardGIFPlayback
+  let reduceMotion: Bool
+  let canPlayGIF: Bool
+  let playGIF: () -> Void
+  let finishGIF: () -> Void
 
   var body: some View {
     let type = item["content"]["type"].string
@@ -36,7 +44,10 @@ struct BoardObjectView: View {
   @ViewBuilder private func content(type: String, highlighter: Bool) -> some View {
     switch type {
     case "image", "gallery":
-      BoardMediaView(item: item, size: size, zoom: zoom, tripID: tripID, baseURL: baseURL)
+      BoardMediaView(
+        item: item, size: size, imageZoom: imageZoom, tripID: tripID, accountID: accountID,
+        baseURL: baseURL, index: $galleryIndex, playback: playback, reduceMotion: reduceMotion,
+        canPlayGIF: canPlayGIF, playGIF: playGIF, finishGIF: finishGIF)
     case "stroke":
       let style = item["style"]
       let points = item["content"]["points"].array.compactMap { value -> CGPoint? in

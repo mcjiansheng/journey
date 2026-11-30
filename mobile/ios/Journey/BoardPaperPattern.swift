@@ -26,7 +26,7 @@ struct BoardPaperPattern: View {
           var margin = Path()
           margin.move(to: CGPoint(x: 10, y: 0))
           margin.addLine(to: CGPoint(x: 10, y: size.height))
-          context.stroke(margin, with: .color(palette.danger.opacity(0.45)), lineWidth: 1)
+          context.stroke(margin, with: .color(palette.inkRed.opacity(0.45)), lineWidth: 1)
         }
       } else {
         context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(

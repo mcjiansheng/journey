@@ -1,5 +1,7 @@
 import CoreGraphics
+import SwiftUI
 import Testing
+import UIKit
 
 @testable import Journey
 
@@ -37,6 +39,41 @@ struct BoardDisplayTests {
     #expect(web["MAP_STYLES"] == list(BoardDisplay.mapStyles))
     #expect(web["COLORABLE_TYPES"] == .array(BoardDisplay.colorableTypes.map(JSON.string)))
     #expect(web["GALLERY_PADDING"] == .object(BoardDisplay.galleryInsets.mapValues { .array($0.map(JSON.integer)) }))
+  }
+
+  @MainActor @Test func actualColorsMatchEverySharedCSSColorCase() throws {
+    let file = try Fixtures.load("board-geometry")
+    let cases = Fixtures.cases(file, "cssColor", module: "tokens")
+    #expect(cases.count == 68)
+    let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    for example in cases {
+      let variable = example.args[0].string
+      try #require(variable.hasPrefix("var(--") && variable.hasSuffix(")"))
+      let token = String(variable.dropFirst(6).dropLast())
+      let palette = DesignTokens.palette(example.args[1].string)
+      let traits = UITraitCollection(userInterfaceStyle: example.args[2].string == "dark" ? .dark : .light)
+      let resolved = UIColor(palette.boardColor(token)).resolvedColor(with: traits)
+      let rgb = try #require(resolved.cgColor.converted(to: colorSpace, intent: .defaultIntent, options: nil))
+      let components = try #require(rgb.components)
+      let channels = components.prefix(3).map { Int(($0 * 255).rounded()) }
+      let hex = "#" + channels.map { String(format: "%02x", $0) }.joined()
+      #expect(hex == example.result.string, "\(variable) \(example.args[1].string) \(example.args[2].string)")
+    }
+  }
+
+  @Test func widgetSizesMatchEverySharedCaseAndConstant() throws {
+    let file = try Fixtures.load("board-widgets")
+    let cases = Fixtures.cases(file, "widgetSize")
+    #expect(cases.count == 30)
+    for example in cases {
+      #expect(BoardDisplay.widgetSize(example.args[0]) == example.result.string, "widgetSize \(example.args)")
+    }
+    #expect(file["constants"]["WIDGET_SIZES"] == .object(BoardDisplay.widgetSizes.mapValues {
+      .array($0.map(JSON.integer))
+    }))
+    #expect(file["constants"]["WIDGET_KINDS"] == .object(BoardDisplay.widgetKinds.mapValues {
+      .array($0.map(JSON.string))
+    }))
   }
 
   @Test func displaySkipsLinkShapeAndDeletedItemsAndOrdersStrokesWithStickers() {

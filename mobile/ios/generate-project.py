@@ -56,10 +56,15 @@ dep=add('dep',f'isa = PBXTargetDependency; target = {target}; targetProxy = {pro
 testtarget=add('testtarget',f'isa = PBXNativeTarget; buildConfigurationList = {tc}; buildPhases = {arr([testsources,testresources])}; buildRules = (); dependencies = {arr([dep])}; name = JourneyTests; productName = JourneyTests; productReference = {testproduct}; productType = "com.apple.product-type.bundle.unit-test";')
 uiref=add('uiref','isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyUITests/JourneyUITests.swift; sourceTree = "<group>";')
 uibuild=add('uibuild',f'isa = PBXBuildFile; fileRef = {uiref};')
-objects[main]=objects[main].replace(arr([group,testgroup,signing,products]),arr([group,testgroup,uiref,signing,products]))
+extrauirefs=[]; extrauibuilds=[]
+for p in sorted((root/'JourneyUITests').glob('*.swift')):
+ if p.name=='JourneyUITests.swift': continue
+ r=add('uiref'+p.name,f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JourneyUITests/{p.name}; sourceTree = "<group>";')
+ extrauirefs.append(r); extrauibuilds.append(add('uibuild'+p.name,f'isa = PBXBuildFile; fileRef = {r};'))
+objects[main]=objects[main].replace(arr([group,testgroup,signing,products]),arr([group,testgroup,uiref]+extrauirefs+[signing,products]))
 uiproduct=add('uiproduct','isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = JourneyUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;')
 objects[products]=objects[products].replace(arr([product,testproduct]),arr([product,testproduct,uiproduct]))
-uisources=add('uisources',f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {arr([uibuild])}; runOnlyForDeploymentPostprocessing = 0;')
+uisources=add('uisources',f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {arr([uibuild]+extrauibuilds)}; runOnlyForDeploymentPostprocessing = 0;')
 uiconfigs=[]
 for name in ['Debug','Release']:
  uiconfigs.append(add('ui'+name,f'isa = XCBuildConfiguration; name = {name}; buildSettings = {{ GENERATE_INFOPLIST_FILE = YES; PRODUCT_NAME = JourneyUITests; PRODUCT_BUNDLE_IDENTIFIER = wang.jscloud.journey.ios.uitests; TEST_TARGET_NAME = Journey; CODE_SIGN_STYLE = Automatic; }};'))

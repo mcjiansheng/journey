@@ -4,16 +4,19 @@ import SwiftUI
 struct BoardMediaPhotoView: View {
   @Environment(\.journeyPalette) private var palette
   @Environment(\.displayScale) private var displayScale
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.scenePhase) private var scenePhase
-  @AppStorage("journey.reducedMotion") private var motion = "system"
-  @StateObject private var model = BoardMediaImageModel()
+  @State private var model = BoardMediaImageModel()
   @State private var attempt = 0
   var content: JSON
   var size: CGSize
-  var zoom: CGFloat
+  var imageZoom: CGFloat
   var tripID: String
+  var accountID: String
   var baseURL: String
+  var playback: BoardGIFPlayback
+  var reduceMotion: Bool
+  var canPlayGIF: Bool
+  var playGIF: () -> Void
+  var finishGIF: () -> Void
   var contain = false
   var cropped = false
 
@@ -34,11 +37,15 @@ struct BoardMediaPhotoView: View {
   private var request: BoardMediaRequest {
     BoardMediaRequest(
       content: content, tripID: tripID, baseURL: baseURL,
-      visibleEdge: max(size.width, size.height) * zoom,
-      pixelEdge: max(imageBox.width, imageBox.height) * zoom * displayScale,
-      animate: scenePhase == .active && motion != "true" && (motion != "system" || !reduceMotion),
+      pixelEdge: max(imageBox.width, imageBox.height) * imageZoom * displayScale,
+      playback: playback,
       attempt: attempt)
   }
+  private var showsGIFControls: Bool {
+    BoardMediaRequest.isGIF(content) && playback != .once && !model.isPlaying
+      && (model.image != nil || !model.failed)
+  }
+
   var body: some View {
     ZStack(alignment: .topLeading) {
       if let image = model.image {
@@ -57,7 +64,31 @@ struct BoardMediaPhotoView: View {
     }
     .frame(width: size.width, height: size.height)
     .clipped()
-    .task(id: request) { await model.load(request) }
+    .overlay(alignment: .topLeading) {
+      if showsGIFControls {
+        Text("GIF").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+          .padding(.horizontal, 6).padding(.vertical, 2)
+          .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+          .padding(6).accessibilityHidden(true)
+      }
+    }
+    .overlay {
+      if showsGIFControls && reduceMotion && model.displayedPlayback == .still {
+        Button(action: playGIF) {
+          Image(systemName: "play.fill").font(.system(size: 16))
+            .foregroundStyle(.white).frame(width: 36, height: 36)
+            .background(.black.opacity(0.6), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canPlayGIF)
+        .accessibilityLabel("播放动图")
+        .accessibilityIdentifier("board.gif.play." + BoardMediaRequest.assetKey(content))
+      }
+    }
+    .task(id: request) {
+      await model.load(request, accountID: accountID)
+      if playback == .once && !Task.isCancelled { finishGIF() }
+    }
     .accessibilityLabel(content["caption"].string.isEmpty ? "图片" : content["caption"].string)
   }
 }

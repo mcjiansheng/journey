@@ -2,17 +2,25 @@ import SwiftUI
 
 struct BoardCanvasView: View {
   @Environment(\.journeyPalette) private var palette
+  @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+  @Environment(\.scenePhase) private var scenePhase
+  @AppStorage("journey.reducedMotion") private var motion = "system"
   @State private var savedViewport: BoardViewport?
+  @State private var galleryIndices: [String: Int] = [:]
+  @State private var manualGIFs: Set<String> = []
   @GestureState private var liveGesture: Gesture.Value?
   let items: [JSON]
+  let arranged: [JSON]
   let ready: Bool
-  let background: String
   let tripID: String
+  let accountID: String
   let baseURL: String
   let viewportKey: String
   let tabBarTop: CGFloat?
 
   private typealias Gesture = SimultaneousGesture<DragGesture, MagnifyGesture>
+
+  private var reduceMotion: Bool { motion == "true" || (motion == "system" && systemReduceMotion) }
 
   var body: some View {
     GeometryReader { geometry in
@@ -22,14 +30,27 @@ struct BoardCanvasView: View {
       let viewport = currentViewport(at: size)
       let display = applying(liveGesture, to: viewport, in: size)
       let visible = worldArea(display, size: size)
+      let eligible = BoardGIFPlayback.eligibleIDs(arranged, galleryIndices: galleryIndices,
+                                                  viewport: display, stage: size)
+      let playing = scenePhase == .active
+        ? BoardGIFPlayback.selectedIDs(eligible, manual: reduceMotion ? manualGIFs : nil) : []
+      let eligibleIDs = Set(eligible)
       ZStack(alignment: .bottomTrailing) {
         ZStack(alignment: .topLeading) {
           Rectangle().fill(palette.background)
-          BoardPatternView(background: background, viewport: display)
-          ForEach(items) { item in
+          BoardPatternView(viewport: display)
+          ForEach(arranged) { item in
             let frame = BoardViewport.frame(item)
             if onStage(frame, in: visible) {
-              BoardObjectView(item: item, size: frame.size, zoom: display.k, tripID: tripID, baseURL: baseURL)
+              let playback: BoardGIFPlayback = playing.contains(item.id)
+                ? (reduceMotion ? .once : .automatic) : .still
+              BoardObjectView(
+                item: item, size: frame.size, zoom: display.k, imageZoom: viewport.k,
+                tripID: tripID, accountID: accountID, baseURL: baseURL,
+                galleryIndex: galleryIndex(for: item.id), playback: playback, reduceMotion: reduceMotion,
+                canPlayGIF: eligibleIDs.contains(item.id) && playing.count < BoardGIFPlayback.limit,
+                playGIF: { _ = manualGIFs.insert(item.id) },
+                finishGIF: { _ = manualGIFs.remove(item.id) })
                 .position(display.toScreen(CGPoint(x: frame.midX, y: frame.midY)))
             }
           }
@@ -51,6 +72,9 @@ struct BoardCanvasView: View {
             .allowsHitTesting(false)
         }
       }
+      .onChange(of: eligibleIDs) { _, ids in manualGIFs.formIntersection(ids) }
+      .onChange(of: scenePhase) { _, phase in if phase != .active { manualGIFs.removeAll() } }
+      .onChange(of: reduceMotion) { manualGIFs.removeAll() }
       .onChange(of: ready, initial: true) {
         if ready, savedViewport == nil {
           let stored = UserDefaults.standard.data(forKey: viewportKey)
@@ -64,6 +88,15 @@ struct BoardCanvasView: View {
       }
     }
     .background(palette.background)
+  }
+
+  private func galleryIndex(for itemID: String) -> Binding<Int> {
+    Binding(
+      get: { galleryIndices[itemID, default: 0] },
+      set: {
+        galleryIndices[itemID] = $0
+        manualGIFs.remove(itemID)
+      })
   }
 
   private func currentViewport(at size: CGSize) -> BoardViewport {
@@ -127,8 +160,14 @@ struct BoardCanvasView: View {
       control("缩小", symbol: "minus", id: "out") {
         zoom(to: viewport.k / BoardViewport.zoomStep, in: size)
       }.disabled(viewport.k <= BoardViewport.minimumZoom)
-      Text(percentage)
-        .font(.caption.monospacedDigit().weight(.semibold)).frame(minWidth: 42)
+      Button {
+        if abs(viewport.k - BoardViewport.defaultZoom) < 0.01 { save(fit(in: size)) }
+        else { zoom(to: BoardViewport.defaultZoom, in: size) }
+      } label: {
+        Text(percentage)
+          .font(.caption.monospacedDigit().weight(.semibold)).frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
+      }
         .accessibilityLabel("缩放比例")
         .accessibilityValue(percentage)
         .accessibilityIdentifier("board.zoom.value")

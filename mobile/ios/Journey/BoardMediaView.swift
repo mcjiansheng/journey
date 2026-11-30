@@ -2,17 +2,23 @@ import SwiftUI
 
 struct BoardMediaView: View {
   @Environment(\.journeyPalette) private var palette
-  @State private var index = 0
   var item: JSON
   var size: CGSize
-  var zoom: CGFloat
+  var imageZoom: CGFloat
   var tripID: String
+  var accountID: String
   var baseURL: String
+  @Binding var index: Int
+  var playback: BoardGIFPlayback
+  var reduceMotion: Bool
+  var canPlayGIF: Bool
+  var playGIF: () -> Void
+  var finishGIF: () -> Void
 
   private var gallery: Bool { item["content"]["type"].string == "gallery" }
   private var images: [JSON] { item["content"]["images"].array }
   private var currentIndex: Int { images.isEmpty ? 0 : min(index, images.count - 1) }
-  private var content: JSON { gallery ? (images.isEmpty ? .null : images[currentIndex]) : item["content"] }
+  private var content: JSON { BoardMediaRequest.photoContent(item, galleryIndex: index) }
   private var frameStyle: String { BoardDisplay.frameStyle(item) }
   private var padding: EdgeInsets {
     if gallery { return BoardDisplay.galleryPadding(frameStyle) }
@@ -50,8 +56,11 @@ struct BoardMediaView: View {
             .offset(x: padding.leading, y: padding.top)
         } else {
           BoardMediaPhotoView(
-            content: content, size: windowSize, zoom: zoom, tripID: tripID, baseURL: baseURL,
+            content: content, size: windowSize, imageZoom: imageZoom, tripID: tripID,
+            accountID: accountID, baseURL: baseURL, playback: playback,
+            reduceMotion: reduceMotion, canPlayGIF: canPlayGIF, playGIF: playGIF, finishGIF: finishGIF,
             contain: frameStyle == "sticker", cropped: gallery)
+            .id(BoardMediaRequest.assetKey(content))
             .clipShape(RoundedRectangle(cornerRadius: innerRadius))
             .offset(x: padding.leading, y: padding.top)
         }
@@ -67,12 +76,6 @@ struct BoardMediaView: View {
       .shadow(color: .black.opacity(frameStyle == "sticker" ? 0.2 : 0.22),
               radius: frameStyle == "sticker" ? 5 : 7, y: frameStyle == "sticker" ? 3 : 4)
       if frameStyle == "tape" { BoardMediaTapeView(size: size) }
-      if content["animated"].bool || content["mime"].string == "image/gif" {
-        Text("GIF").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-          .padding(.horizontal, 5).padding(.vertical, 3)
-          .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
-          .offset(x: padding.leading + 6, y: padding.top + 6).accessibilityHidden(true)
-      }
       if gallery && images.count > 1 {
         BoardMediaGalleryControls(index: currentIndex, count: images.count, size: windowSize,
                                   previous: previous, next: next)
@@ -81,7 +84,9 @@ struct BoardMediaView: View {
     }.frame(width: size.width, height: size.height, alignment: .topLeading)
       .accessibilityElement(children: .contain)
       .accessibilityLabel(gallery ? "图库，第 \(currentIndex + 1) 张，共 \(images.count) 张" : "图片")
-      .onChange(of: images.count) { _, count in index = min(index, max(0, count - 1)) }
+      .onChange(of: images.count) { _, count in
+        if index >= count && index != 0 { index = max(0, count - 1) }
+      }
   }
 
   private func previous() { index = (currentIndex - 1 + images.count) % images.count }

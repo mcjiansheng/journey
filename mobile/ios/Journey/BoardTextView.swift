@@ -25,7 +25,7 @@ struct BoardTextView: View {
     Text(item["content"]["text"].string)
       .font(font).lineSpacing(fontSize * 0.15)
       .fixedSize(horizontal: autoWidth, vertical: true)
-      .foregroundStyle(variant == "label" ? palette.onAccent : item["style"]["size"].string == "small" ? palette.muted : palette.text)
+      .foregroundStyle(variant == "label" ? palette.onAccent : ["small", "meta"].contains(item["style"]["size"].string) ? palette.muted : palette.text)
       .shadow(color: variant == "outline" ? palette.surface : .clear, radius: 0, x: fontSize * 0.1)
       .shadow(color: variant == "outline" ? palette.surface : .clear, radius: 0, x: -fontSize * 0.1)
       .shadow(color: variant == "outline" ? palette.surface : .clear, radius: 0, y: fontSize * 0.1)

@@ -1,18 +1,15 @@
 import Foundation
 
-/// Asset variants are stored separately. Animated content keeps the full GIF because
-/// the web uploader writes its thumbnail as a still JPEG.
 struct BoardMediaRequest: Hashable {
   let url: URL?
   let fallbackURL: URL?
   let maxPixelSize: Int
-  let animate: Bool
+  let playback: BoardGIFPlayback
   let attempt: Int
 
-  init(content: JSON, tripID: String, baseURL: String, visibleEdge: CGFloat,
-       pixelEdge: CGFloat, animate: Bool, attempt: Int) {
-    let animated = content["animated"].bool || content["mime"].string == "image/gif"
-    let thumbnail = !animated && visibleEdge <= 320
+  init(content: JSON, tripID: String, baseURL: String, pixelEdge: CGFloat,
+       playback: BoardGIFPlayback, attempt: Int) {
+    let thumbnail = Self.isGIF(content) ? playback == .still : pixelEdge <= 400
     let base = URL(string: baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/")
     let assetID = content["assetId"].string
     if let base, !assetID.isEmpty {
@@ -26,9 +23,28 @@ struct BoardMediaRequest: Hashable {
       url = source.isEmpty ? nil : URL(string: source, relativeTo: base)?.absoluteURL
       fallbackURL = nil
     }
-    // Stable decoding sizes keep a pinch from starting a decode for every pixel.
     maxPixelSize = max(128, Int(ceil(pixelEdge / 128)) * 128)
-    self.animate = animate
+    self.playback = playback
     self.attempt = attempt
+  }
+
+  static func isGIF(_ photo: JSON) -> Bool {
+    photo["animated"].bool || photo["mime"].string.lowercased() == "image/gif"
+  }
+
+  static func assetKey(_ photo: JSON) -> String {
+    let id = photo["assetId"].string
+    return id.isEmpty ? photo["src"].string : id
+  }
+
+  static func photoContent(_ item: JSON, galleryIndex: Int) -> JSON {
+    let content = item["content"]
+    switch content["type"].string {
+    case "image": return content
+    case "gallery":
+      let images = content["images"].array
+      return images.isEmpty ? .null : images[min(galleryIndex, images.count - 1)]
+    default: return .null
+    }
   }
 }

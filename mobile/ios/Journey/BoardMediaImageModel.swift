@@ -1,16 +1,38 @@
-import Combine
 import Foundation
 import ImageIO
+import Observation
 
-@MainActor final class BoardMediaImageModel: ObservableObject {
-  @Published private(set) var image: CGImage?
-  @Published private(set) var failed = false
+@MainActor @Observable final class BoardMediaImageModel {
+  private(set) var image: CGImage?
+  private(set) var failed = false
+  private(set) var isPlaying = false
+  private(set) var displayedPlayback: BoardGIFPlayback?
+  private var animation: AnimationPosition?
 
-  func load(_ request: BoardMediaRequest) async {
-    image = nil
+  private struct AnimationPosition {
+    let url: URL
+    let playback: BoardGIFPlayback
+    var frame = 0
+    var loops = 0
+  }
+
+  func load(_ request: BoardMediaRequest, accountID: String) async {
+    let assets = BoardMediaAssets.shared
+    await load(request) { url in try await assets.data(from: url, accountID: accountID) }
+  }
+
+  func load(_ request: BoardMediaRequest, download: (URL) async throws -> Data) async {
+    guard !Task.isCancelled else { return }
     failed = false
+    isPlaying = false
+    defer { if !Task.isCancelled { isPlaying = false } }
     do {
       guard let url = request.url else { throw URLError(.badURL) }
+      if request.playback == .still {
+        animation = nil
+      } else if animation?.url != url || animation?.playback != request.playback {
+        animation = AnimationPosition(url: url, playback: request.playback)
+      }
       let data: Data
       do {
         data = try await download(url)
@@ -20,37 +42,37 @@ import ImageIO
       }
       try Task.checkCancellation()
       let decoder = try BoardMediaDecoder(data: data, maxPixelSize: request.maxPixelSize)
-      let first = try await decoder.frame(0)
+      let current = try await decoder.frame(animation?.frame ?? 0)
       try Task.checkCancellation()
-      image = first
-      guard request.animate, decoder.frameCount > 1 else { return }
-      var index = 0
-      var loops = 0
-      while !Task.isCancelled {
-        let delay = await decoder.delay(index)
+      image = current
+      displayedPlayback = request.playback
+      guard var position = animation, decoder.frameCount > 1 else { return }
+      let loopLimit = request.playback == .once ? 1 : decoder.loopCount
+      guard loopLimit == 0 || position.loops < loopLimit else { return }
+      isPlaying = true
+      while true {
+        let delay = await decoder.delay(position.frame)
         try await Task.sleep(for: .seconds(delay))
-        index += 1
-        if index == decoder.frameCount {
-          loops += 1
-          if decoder.loopCount > 0 && loops >= decoder.loopCount { return }
-          index = 0
+        position.frame += 1
+        if position.frame == decoder.frameCount {
+          position.loops += 1
+          if position.loops == loopLimit {
+            // Leave the final frame in place after a finite animation.
+            position.frame -= 1
+            animation = position
+            return
+          }
+          position.frame = 0
         }
-        let next = try await decoder.frame(index)
+        let next = try await decoder.frame(position.frame)
         try Task.checkCancellation()
+        animation = position
         image = next
       }
     } catch is CancellationError {
-      // The view disappeared, changed its asset, or paused playback.
+      // A replacement request owns the view state. Keep its previous frame until it loads.
     } catch {
       if !Task.isCancelled { failed = true }
     }
-  }
-
-  private func download(_ url: URL) async throws -> Data {
-    let (data, response) = try await URLSession.shared.data(from: url)
-    guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-    if response.statusCode == 404 { throw URLError(.fileDoesNotExist) }
-    guard (200..<300).contains(response.statusCode) else { throw URLError(.badServerResponse) }
-    return data
   }
 }
