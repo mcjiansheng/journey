@@ -187,6 +187,11 @@ private fun AnimatedDrawableView(
     val handler = remember { Handler(Looper.getMainLooper()) }
     var frameTick by remember(drawable) { mutableIntStateOf(0) }
     val latestComplete by rememberUpdatedState(onOneShotComplete)
+    val decodedRepeatCount =
+        remember(drawable) {
+            if (drawable is AnimatedImageDrawable) drawable.repeatCount
+            else AnimatedImageDrawable.REPEAT_INFINITE
+        }
 
     DisposableEffect(drawable, oneShot) {
         val callback =
@@ -215,7 +220,10 @@ private fun AnimatedDrawableView(
         drawable.setBounds(0, 0, w, h)
 
         if (drawable is AnimatedImageDrawable) {
-            drawable.repeatCount = if (oneShot) 0 else AnimatedImageDrawable.REPEAT_INFINITE
+            val targetRepeat = resolveGifRepeatCount(decodedRepeatCount, oneShot)
+            if (drawable.repeatCount != targetRepeat) {
+                drawable.repeatCount = targetRepeat
+            }
             if (oneShot) {
                 val cb =
                     object : Animatable2.AnimationCallback() {

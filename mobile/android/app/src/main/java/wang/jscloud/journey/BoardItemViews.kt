@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,10 +54,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import org.json.JSONObject
 
 private val TornNoteShape: Shape =
@@ -137,7 +141,7 @@ fun BoardItemView(
     val palette = LocalJourneyPalette.current
 
     val sizeModifier =
-        if (renderKind == BoardItemRenderKind.TEXT && style.opt("autoWidth") != false) {
+        if (renderKind == BoardItemRenderKind.TEXT) {
             Modifier.defaultMinSize(minWidth = 24.dp, minHeight = 20.dp)
         } else {
             Modifier.requiredSize(width = f.w.coerceAtLeast(1.0).dp, height = f.h.coerceAtLeast(1.0).dp)
@@ -195,7 +199,7 @@ fun BoardItemView(
                     onOneShotGifComplete = { onOneShotGifComplete(id) },
                 )
             BoardItemRenderKind.TODO -> TodoItemView(content, style, designColors, palette)
-            BoardItemRenderKind.SECTION -> SectionItemView(content, style, designColors, palette)
+            BoardItemRenderKind.SECTION -> SectionItemView(f, zoom, content, style, designColors, palette)
             BoardItemRenderKind.STROKE -> StrokeItemView(content, style, designColors, palette.dark)
             BoardItemRenderKind.WIDGET -> WidgetPlaceholderView(f, content, style, designColors, palette)
             BoardItemRenderKind.UNKNOWN -> UnknownItemPlaceholderView(content, designColors, palette)
@@ -203,11 +207,17 @@ fun BoardItemView(
         }
 
         if (locked) {
+            val lockScale = lockBadgeScale(zoom.toDouble()).toFloat()
             Surface(
                 modifier =
                     Modifier.align(Alignment.TopEnd)
-                        .offset(x = 8.dp, y = (-8).dp)
+                        .offset(x = 11.dp, y = (-11).dp)
                         .size(22.dp)
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin.Center
+                            scaleX = lockScale
+                            scaleY = lockScale
+                        }
                         .semantics { testTag = "board-lock-$id" },
                 shape = CircleShape,
                 color = designColors.surface,
@@ -277,7 +287,7 @@ private fun NoteItemView(
                             y += stepPx
                         }
                         drawLine(
-                            designColors.danger.copy(alpha = 0.45f),
+                            designColors.inkRed.copy(alpha = 0.45f),
                             Offset(10.dp.toPx(), 0f),
                             Offset(10.dp.toPx(), size.height),
                             strokeWidth = 1.dp.toPx(),
@@ -383,69 +393,97 @@ private fun TextItemView(
     val fontFamily = if (variant == "hand") FontFamily.Cursive else FontFamily.Default
 
     val markerColor = lerp(designColors.noteYellow, designColors.primary, 0.30f)
-
-    val boxModifier =
-        (if (autoWidth) Modifier.wrapContentSize(unbounded = true)
-        else Modifier.width(max(24.0, f.w / scale).dp))
-            .graphicsLayer {
-                transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = scale
-                scaleY = scale
-            }
+    val currentDensity = LocalDensity.current
 
     Box(
         modifier =
-            boxModifier
-                .then(
-                    if (variant == "label") {
-                        Modifier.shadow(4.dp, RoundedCornerShape(999.dp))
-                            .background(designColors.primary, RoundedCornerShape(999.dp))
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    } else {
-                        Modifier.padding(4.dp)
-                    }
-                )
+            Modifier.layout { measurable, _ ->
+                val childConstraints =
+                    if (autoWidth) Constraints()
+                    else Constraints.fixedWidth(max(24.0, f.w / scale).dp.roundToPx())
+                val placeable = measurable.measure(childConstraints)
+                val scaledDp =
+                    scaledTextBoxSize(
+                        unscaledW = (placeable.width / density).toDouble(),
+                        unscaledH = (placeable.height / density).toDouble(),
+                        scale = scale.toDouble(),
+                        autoWidth = autoWidth,
+                        frameW = f.w,
+                    )
+                val scaledW = scaledDp.w.dp.roundToPx()
+                val scaledH = scaledDp.h.dp.roundToPx()
+                layout(scaledW, scaledH) {
+                    placeable.place(0, 0)
+                }
+            }
     ) {
-        val textModifier =
-            if (variant == "marker") {
-                Modifier.padding(horizontal = 2.dp)
-            } else {
-                Modifier
-            }
-        val lineHeightSp = (baseFontSize * 1.35f).sp
-        Box {
-            if (variant == "marker") {
-                Box(
-                    Modifier.matchParentSize()
-                        .padding(top = (baseFontSize * 0.55f).dp, bottom = (baseFontSize * 0.08f).dp)
-                        .background(markerColor, RoundedCornerShape(3.dp))
-                )
-            }
-            if (variant == "outline") {
+        Box(
+            modifier =
+                Modifier.graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                }
+                    .then(
+                        if (variant == "label") {
+                            Modifier.shadow(4.dp, RoundedCornerShape(999.dp))
+                                .background(designColors.primary, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        } else {
+                            Modifier.padding(4.dp)
+                        }
+                    )
+        ) {
+            val textModifier =
+                if (variant == "marker") {
+                    Modifier.padding(horizontal = 2.dp)
+                } else {
+                    Modifier
+                }
+            val lineHeightSp = (baseFontSize * 1.35f).sp
+            Box {
+                if (variant == "marker") {
+                    Box(
+                        Modifier.matchParentSize()
+                            .padding(top = (baseFontSize * 0.55f).dp, bottom = (baseFontSize * 0.08f).dp)
+                            .background(markerColor, RoundedCornerShape(3.dp))
+                    )
+                }
+                if (variant == "outline") {
+                    Text(
+                        text = display,
+                        style =
+                            TextStyle(
+                                color = designColors.surface,
+                                fontSize = baseFontSize.sp,
+                                lineHeight = lineHeightSp,
+                                fontWeight = baseWeight,
+                                fontFamily = fontFamily,
+                                drawStyle =
+                                    Stroke(
+                                        width = textOutlineStrokePx(baseFontSize, currentDensity.density),
+                                        join = StrokeJoin.Round,
+                                    ),
+                                shadow =
+                                    Shadow(
+                                        Color(0x4D000000),
+                                        Offset(0f, with(currentDensity) { 3.dp.toPx() }),
+                                        with(currentDensity) { 4.dp.toPx() },
+                                    ),
+                            ),
+                        modifier = textModifier,
+                    )
+                }
                 Text(
                     text = display,
-                    style =
-                        TextStyle(
-                            color = designColors.surface,
-                            fontSize = baseFontSize.sp,
-                            lineHeight = lineHeightSp,
-                            fontWeight = baseWeight,
-                            fontFamily = fontFamily,
-                            drawStyle = Stroke(width = baseFontSize * 0.28f, join = StrokeJoin.Round),
-                            shadow = Shadow(Color(0x4D000000), Offset(0f, 3f), 4f),
-                        ),
+                    color = baseColor,
+                    fontSize = baseFontSize.sp,
+                    lineHeight = lineHeightSp,
+                    fontWeight = baseWeight,
+                    fontFamily = fontFamily,
                     modifier = textModifier,
                 )
             }
-            Text(
-                text = display,
-                color = baseColor,
-                fontSize = baseFontSize.sp,
-                lineHeight = lineHeightSp,
-                fontWeight = baseWeight,
-                fontFamily = fontFamily,
-                modifier = textModifier,
-            )
         }
     }
 }
@@ -503,11 +541,19 @@ private fun ImageItemView(
         }
     val assetId = content.s("assetId")
     val src = content.s("src")
+    val density = LocalDensity.current
     val isGif = isGifContent(content.s("mime"), content.optBoolean("animated", false))
-    val variant = chooseImageAssetVariant(f.w, f.h, zoom.toDouble(), isGif, shouldPlayGif)
+    val variant =
+        chooseImageAssetVariant(
+            worldW = f.w,
+            worldH = f.h,
+            zoom = zoom.toDouble(),
+            isGif = isGif,
+            shouldPlayGif = shouldPlayGif,
+            density = density.density.toDouble(),
+        )
     val oneShot = isGif && reducedMotion && shouldPlayGif
     val caption = content.s("caption")
-    val density = LocalDensity.current
 
     val contentScale = if (frameStyle == "sticker") ContentScale.Fit else ContentScale.Crop
     val outerShape: Shape? =
@@ -708,8 +754,17 @@ private fun GalleryItemView(
                             w = winW,
                             h = winH,
                         )
+                    val density = LocalDensity.current
                     val isGif = isGifContent(current.s("mime"), current.optBoolean("animated", false))
-                    val variant = chooseImageAssetVariant(winW, winH, zoom.toDouble(), isGif, shouldPlayGif)
+                    val variant =
+                        chooseImageAssetVariant(
+                            worldW = winW,
+                            worldH = winH,
+                            zoom = zoom.toDouble(),
+                            isGif = isGif,
+                            shouldPlayGif = shouldPlayGif,
+                            density = density.density.toDouble(),
+                        )
                     val oneShot = isGif && reducedMotion && shouldPlayGif
                     BoardAssetImage(
                         store = store,
@@ -928,6 +983,8 @@ private fun TodoItemView(
 
 @Composable
 private fun SectionItemView(
+    f: BoardRect,
+    zoom: Float,
     content: JSONObject,
     style: JSONObject,
     designColors: DesignTokens.Colors,
@@ -935,6 +992,8 @@ private fun SectionItemView(
 ) {
     val colorKey = noteColor(style.s("color").ifBlank { "blue" })
     val variant = style.s("variant").ifBlank { "plain" }
+    val dashed = variant == "dashed"
+    val metrics = sectionVisualMetrics(f.w, zoom.toDouble(), dashed)
     val sc = resolveNoteCardColor(colorKey, designColors)
     val fill =
         when (variant) {
@@ -951,7 +1010,7 @@ private fun SectionItemView(
 
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
-            val radius = 18.dp.toPx()
+            val radius = metrics.cornerRadiusDp.dp.toPx()
             drawRoundRect(
                 color = fill,
                 cornerRadius = CornerRadius(radius, radius),
@@ -961,8 +1020,15 @@ private fun SectionItemView(
                 cornerRadius = CornerRadius(radius, radius),
                 style =
                     Stroke(
-                        width = if (variant == "dashed") 2.dp.toPx() else 1.5.dp.toPx(),
-                        pathEffect = if (variant == "dashed") PathEffect.dashPathEffect(floatArrayOf(14f, 10f)) else null,
+                        width = metrics.borderWidthDp.dp.toPx(),
+                        pathEffect =
+                            if (dashed) {
+                                PathEffect.dashPathEffect(
+                                    floatArrayOf(metrics.dashOnDp.dp.toPx(), metrics.dashOffDp.dp.toPx())
+                                )
+                            } else {
+                                null
+                            },
                     ),
             )
         }
@@ -972,7 +1038,12 @@ private fun SectionItemView(
                 Modifier.align(Alignment.TopStart)
                     .offset(y = (-36).dp)
                     .height(30.dp)
-                    .widthIn(max = 240.dp),
+                    .widthIn(max = metrics.titleMaxWidthDp.dp)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 1f)
+                        scaleX = metrics.titleScale.toFloat()
+                        scaleY = metrics.titleScale.toFloat()
+                    },
             shape = RoundedCornerShape(10.dp),
             color = tabBg,
             shadowElevation = 1.dp,

@@ -1,6 +1,7 @@
 package wang.jscloud.journey
 
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
@@ -17,6 +18,7 @@ const val BOARD_ZOOM_STEP = 1.2
 
 const val HL_WIDTH = 16.0
 const val HL_OPACITY = 0.45
+const val BOARD_THUMB_MAX_PX = 400.0
 
 val GALLERY_RATIOS = listOf("1:1", "3:4", "4:3", "16:9", "9:16", "1:2", "2:1")
 
@@ -193,7 +195,7 @@ val WIDGET_KIND_LABELS: Map<String, String> =
         "activity" to "日程",
         "day" to "这一天",
         "place" to "地点",
-        "places" to "地点合集",
+        "places" to "地点分类",
         "route" to "当日路线",
         "countdown" to "倒计时",
         "clock" to "当地时间",
@@ -665,8 +667,11 @@ fun filterVisibleItems(
         val raw = itemFrameRect(it)
         val rot = itemRotation(it)
         val box = rotatedFrameBounds(raw, rot)
-        // Sections have an external title tab above the top edge.
-        val extraTop = if (boardItemRenderKind(it) == BoardItemRenderKind.SECTION) 48.0 else 0.0
+        // Sections have an external title tab above the top edge (scaled up when zoomed out).
+        val titleScale = max(1.0, 0.75 / view.k)
+        val extraTop =
+            if (boardItemRenderKind(it) == BoardItemRenderKind.SECTION) max(48.0, 6.0 + 30.0 * titleScale)
+            else 0.0
         box.x + box.w >= minX && box.x <= maxX && box.y + box.h >= minY && (box.y - extraTop) <= maxY
     }
 }
@@ -680,12 +685,13 @@ fun chooseImageAssetVariant(
     zoom: Double,
     isGif: Boolean,
     shouldPlayGif: Boolean,
+    density: Double = 1.0,
 ): String {
     if (isGif) {
         return if (shouldPlayGif) "full" else "thumb"
     }
-    val maxScreenExtent = max(worldW, worldH) * zoom
-    return if (maxScreenExtent <= 220.0) "thumb" else "full"
+    val maxPhysicalPx = max(worldW, worldH) * zoom * density.coerceAtLeast(1.0)
+    return if (maxPhysicalPx <= BOARD_THUMB_MAX_PX) "thumb" else "full"
 }
 
 /**
@@ -733,14 +739,16 @@ fun selectPlayingGifIds(
 
         val f = itemFrameRect(it)
         val screenW = f.w * view.k
-        val screenH = f.h * view.k
         if (screenW < 48.0) continue
-        val sx = f.x * view.k + view.x
-        val sy = f.y * view.k + view.y
-        val inViewport = sx + screenW >= 0.0 && sx <= stage.w && sy + screenH >= 0.0 && sy <= stage.h
+        val box = rotatedFrameBounds(f, itemRotation(it))
+        val sx = box.x * view.k + view.x
+        val sy = box.y * view.k + view.y
+        val sw = box.w * view.k
+        val sh = box.h * view.k
+        val inViewport = sx + sw >= 0.0 && sx <= stage.w && sy + sh >= 0.0 && sy <= stage.h
         if (!inViewport) continue
-        val cx = sx + screenW / 2.0
-        val cy = sy + screenH / 2.0
+        val cx = sx + sw / 2.0
+        val cy = sy + sh / 2.0
         val dx = cx - centerX
         val dy = cy - centerY
         candidates.add(Candidate(id, dx * dx + dy * dy))
@@ -751,6 +759,84 @@ fun selectPlayingGifIds(
         .take(maxConcurrent)
         .mapTo(LinkedHashSet()) { it.id }
 }
+
+/** Scaled layout bounds for text stickers so rotation pivots around the scaled center (BoardItem.jsx:69-77). */
+fun scaledTextBoxSize(
+    unscaledW: Double,
+    unscaledH: Double,
+    scale: Double,
+    autoWidth: Boolean,
+    frameW: Double,
+): BoardSize {
+    val safeScale = if (scale.isFinite() && scale > 0.0) scale else 1.0
+    val w =
+        if (autoWidth) max(24.0, ceil(unscaledW * safeScale))
+        else max(24.0, frameW)
+    val h = max(20.0, ceil(unscaledH * safeScale))
+    return BoardSize(w = w, h = h)
+}
+
+data class SectionVisualMetrics(
+    val cornerRadiusDp: Double,
+    val borderWidthDp: Double,
+    val dashOnDp: Double,
+    val dashOffDp: Double,
+    val titleScale: Double,
+    val titleMaxWidthDp: Double,
+)
+
+/** Zoom-compensated border, corner radius, and title tab metrics matching web `board.css:3008-3086`. */
+fun sectionVisualMetrics(frameW: Double, zoom: Double, dashed: Boolean): SectionVisualMetrics {
+    val safeZoom = if (zoom.isFinite() && zoom > 0.0) max(BOARD_ZOOM_MIN, zoom) else 1.0
+    val invZoom = 1.0 / safeZoom
+    return SectionVisualMetrics(
+        cornerRadiusDp = 18.0 * min(1.0, invZoom),
+        borderWidthDp = (if (dashed) 2.0 else 1.5) * invZoom,
+        dashOnDp = 6.0 * invZoom,
+        dashOffDp = 4.0 * invZoom,
+        titleScale = max(1.0, 0.75 * invZoom),
+        titleMaxWidthDp = max(240.0, frameW * 0.6),
+    )
+}
+
+data class BoardDotGridSpec(
+    val sparse: Boolean,
+    val stepDp: Double,
+    val firstX: Double,
+    val firstY: Double,
+    val radiusDp: Double,
+    val alpha: Float,
+)
+
+/** Dot pattern centered in each grid cell to match CSS `radial-gradient` in `board.css:43-57`. */
+fun boardDotGridSpec(view: BoardViewport): BoardDotGridSpec {
+    val sparse = view.k < 0.4
+    val stepDp = (if (sparse) 48.0 else 24.0) * view.k
+    fun firstCenter(offset: Double): Double {
+        if (stepDp <= 0.0) return 0.0
+        val shifted = offset + stepDp / 2.0
+        return ((shifted % stepDp) + stepDp) % stepDp
+    }
+    return BoardDotGridSpec(
+        sparse = sparse,
+        stepDp = stepDp,
+        firstX = firstCenter(view.x),
+        firstY = firstCenter(view.y),
+        radiusDp = if (sparse) 1.0 else 1.2,
+        alpha = if (sparse) 0.10f else 0.18f,
+    )
+}
+
+fun lockBadgeScale(zoom: Double): Double {
+    val safeZoom = if (zoom.isFinite() && zoom > 0.0) max(BOARD_ZOOM_MIN, zoom) else 1.0
+    return 1.0 / safeZoom
+}
+
+fun resolveGifRepeatCount(decodedRepeatCount: Int, oneShot: Boolean): Int =
+    if (oneShot) 0 else decodedRepeatCount
+
+fun textOutlineStrokePx(baseFontSizeDp: Float, density: Float): Float =
+    baseFontSizeDp * 0.22f * density.coerceAtLeast(1f)
 
 /** Port of `parseBoardViewport` from saved journey context JSON. */
 fun parseBoardViewport(json: JSONObject?): BoardViewport? {

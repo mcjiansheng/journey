@@ -67,6 +67,7 @@ class BoardDisplayAcceptanceTest {
         val password = args.getString("password")
         val trip = args.getString("tripName")
         val expectedItemText = args.getString("expectedItemText")
+        val expectedWidgetLabel = args.getString("expectedWidgetLabel")
         val waitForLiveText = args.getString("waitForLiveText")
         assumeTrue(
             "Pass fixture identifier, password and tripName",
@@ -92,6 +93,9 @@ class BoardDisplayAcceptanceTest {
         waitTag("board-zoom-bar")
         if (!expectedItemText.isNullOrBlank()) {
             waitText(expectedItemText, substring = true)
+        }
+        if (!expectedWidgetLabel.isNullOrBlank()) {
+            waitText(expectedWidgetLabel, substring = true)
         }
 
         // Capture light and dark screenshots at the auto-fitted board viewport.
@@ -146,8 +150,14 @@ class BoardDisplayAcceptanceTest {
         }
         compose.onNodeWithTag("board-zoom-fit").performClick()
 
-        // Optional live SSE update wait: external web/API modifies the board while app stays on 白板.
+        // Signal external acceptance runner that Android is back on 白板 waiting for SSE live update.
         if (!waitForLiveText.isNullOrBlank()) {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val directory =
+                java.io
+                    .File(instrumentation.targetContext.getExternalFilesDir(null), "acceptance")
+                    .apply { mkdirs() }
+            java.io.File(directory, "ready-for-live.txt").writeText("ready\n")
             waitText(waitForLiveText, substring = true, timeoutMillis = 45000)
             capture("android-board-live-updated")
         }

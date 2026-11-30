@@ -29,12 +29,15 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+
+fun boardWorldDensity(density: Float): Density = Density(density = density, fontScale = 1f)
 
 @Composable
 fun BoardScreen(store: JourneyStore) {
@@ -44,8 +47,6 @@ fun BoardScreen(store: JourneyStore) {
     val boardId = activeBoard?.s("id")?.ifBlank { null } ?: DEFAULT_BOARD_ID
     val boardPayload = activeBoard?.o("payload")
     val boardTitle = boardPayload?.s("title")?.ifBlank { null } ?: DEFAULT_BOARD_TITLE
-    val boardBackground =
-        boardPayload?.s("background")?.takeIf { it in BOARD_BACKGROUNDS } ?: DEFAULT_BOARD_BACKGROUND
 
     val palette = LocalJourneyPalette.current
     val designColors = boardDesignColors(store, palette.dark)
@@ -58,6 +59,7 @@ fun BoardScreen(store: JourneyStore) {
     var manualPlayGifs by remember(tripId, boardId) { mutableStateOf<Set<String>>(emptySet()) }
 
     val latestView by rememberUpdatedState(view)
+    val latestInitializedView by rememberUpdatedState(initializedView)
     val latestTripId by rememberUpdatedState(tripId)
     val latestBoardId by rememberUpdatedState(boardId)
 
@@ -73,7 +75,9 @@ fun BoardScreen(store: JourneyStore) {
 
     DisposableEffect(tripId, boardId) {
         onDispose {
-            store.saveBoardViewport(latestBoardId, latestView, targetTripId = latestTripId)
+            if (latestInitializedView) {
+                store.saveBoardViewport(latestBoardId, latestView, targetTripId = latestTripId)
+            }
             store.boardSync.resetActiveBoard()
         }
     }
@@ -165,55 +169,56 @@ fun BoardScreen(store: JourneyStore) {
                 .semantics { testTag = "board-stage" }
     ) {
         BoardCanvasBackground(
-            background = boardBackground,
             view = view,
             palette = palette,
             modifier = Modifier.fillMaxSize(),
         )
 
-        Box(
-            modifier =
-                Modifier.fillMaxSize()
-                    .graphicsLayer {
-                        transformOrigin = TransformOrigin(0f, 0f)
-                        translationX = (view.x * density).toFloat()
-                        translationY = (view.y * density).toFloat()
-                        scaleX = view.k.toFloat()
-                        scaleY = view.k.toFloat()
-                    }
-        ) {
-            Layout(
-                content = {
-                    visibleItems.forEachIndexed { index, item ->
-                        val itemId = item.s("id")
-                        key(itemId) {
-                            Box(modifier = Modifier.zIndex(index.toFloat())) {
-                                BoardItemView(
-                                    item = item,
-                                    store = store,
-                                    tripId = tripId,
-                                    zoom = view.k.toFloat(),
-                                    designColors = designColors,
-                                    playingGifIds = playingGifIds,
-                                    reducedMotion = palette.reducedMotion,
-                                    onManualPlayGif = { id -> manualPlayGifs = manualPlayGifs + id },
-                                    onOneShotGifComplete = { id -> manualPlayGifs = manualPlayGifs - id },
-                                )
+        CompositionLocalProvider(LocalDensity provides remember(density) { boardWorldDensity(density) }) {
+            Box(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .graphicsLayer {
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            translationX = (view.x * density).toFloat()
+                            translationY = (view.y * density).toFloat()
+                            scaleX = view.k.toFloat()
+                            scaleY = view.k.toFloat()
+                        }
+            ) {
+                Layout(
+                    content = {
+                        visibleItems.forEachIndexed { index, item ->
+                            val itemId = item.s("id")
+                            key(itemId) {
+                                Box(modifier = Modifier.zIndex(index.toFloat())) {
+                                    BoardItemView(
+                                        item = item,
+                                        store = store,
+                                        tripId = tripId,
+                                        zoom = view.k.toFloat(),
+                                        designColors = designColors,
+                                        playingGifIds = playingGifIds,
+                                        reducedMotion = palette.reducedMotion,
+                                        onManualPlayGif = { id -> manualPlayGifs = manualPlayGifs + id },
+                                        onOneShotGifComplete = { id -> manualPlayGifs = manualPlayGifs - id },
+                                    )
+                                }
                             }
                         }
-                    }
-                },
-            ) { measurables, _ ->
-                val unconstrained = Constraints()
-                val placeables = measurables.map { it.measure(unconstrained) }
-                layout(1, 1) {
-                    placeables.forEachIndexed { index, placeable ->
-                        val f = itemFrameRect(visibleItems[index])
-                        placeable.place(
-                            x = (f.x * density).roundToInt(),
-                            y = (f.y * density).roundToInt(),
-                            zIndex = index.toFloat(),
-                        )
+                    },
+                ) { measurables, _ ->
+                    val unconstrained = Constraints()
+                    val placeables = measurables.map { it.measure(unconstrained) }
+                    layout(1, 1) {
+                        placeables.forEachIndexed { index, placeable ->
+                            val f = itemFrameRect(visibleItems[index])
+                            placeable.place(
+                                x = (f.x * density).roundToInt(),
+                                y = (f.y * density).roundToInt(),
+                                zIndex = index.toFloat(),
+                            )
+                        }
                     }
                 }
             }
@@ -349,46 +354,28 @@ fun BoardScreen(store: JourneyStore) {
 
 @Composable
 private fun BoardCanvasBackground(
-    background: String,
     view: BoardViewport,
     palette: JourneyPalette,
     modifier: Modifier = Modifier,
 ) {
-    if (background == "plain") return
     Canvas(modifier = modifier) {
-        val sparse = view.k < 0.4
-        val stepDp = (if (sparse) 48.0 else 24.0) * view.k
-        val stepPx = (stepDp * density).toFloat().coerceAtLeast(8f)
-        val rawX = (view.x * density).toFloat()
-        val rawY = (view.y * density).toFloat()
-        val startX = ((rawX % stepPx) + stepPx) % stepPx
-        val startY = ((rawY % stepPx) + stepPx) % stepPx
-
-        if (background == "grid") {
-            val lineColor = palette.text.copy(alpha = if (sparse) 0.06f else 0.10f)
-            val stroke = 1.dp.toPx()
-            var x = startX
-            while (x <= size.width) {
-                drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
-                x += stepPx
-            }
+        val spec = boardDotGridSpec(view)
+        val stepPx = (spec.stepDp * density).toFloat()
+        if (stepPx <= 0.5f) return@Canvas
+        val radius = (spec.radiusDp * density).toFloat()
+        val dotColor = palette.text.copy(alpha = spec.alpha)
+        val rawStartX = (spec.firstX * density).toFloat()
+        val rawStartY = (spec.firstY * density).toFloat()
+        val startX = if (rawStartX - stepPx >= -radius) rawStartX - stepPx else rawStartX
+        val startY = if (rawStartY - stepPx >= -radius) rawStartY - stepPx else rawStartY
+        var x = startX
+        while (x <= size.width + radius) {
             var y = startY
-            while (y <= size.height) {
-                drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
+            while (y <= size.height + radius) {
+                drawCircle(dotColor, radius = radius, center = Offset(x, y))
                 y += stepPx
             }
-        } else {
-            val dotColor = palette.text.copy(alpha = if (sparse) 0.10f else 0.18f)
-            val radius = (if (sparse) 1.0f else 1.2f) * density
-            var x = startX
-            while (x <= size.width + radius) {
-                var y = startY
-                while (y <= size.height + radius) {
-                    drawCircle(dotColor, radius = radius, center = Offset(x, y))
-                    y += stepPx
-                }
-                x += stepPx
-            }
+            x += stepPx
         }
     }
 }

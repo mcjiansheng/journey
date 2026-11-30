@@ -1,5 +1,7 @@
 package wang.jscloud.journey
 
+import java.util.Locale
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -339,6 +341,43 @@ class SharedFixturesTest {
         assertTrue(rotationCases.isNotEmpty())
         for (c in rotationCases) {
             assertTrue("itemRotation ${c.args}", Fixtures.same(c.result, itemRotation(c.args.optJSONObject(0))))
+        }
+    }
+
+    @Test
+    fun boardTokenCssColorsMatchTheWebClient() {
+        val boardGeo = Fixtures.load("board-geometry.json")
+        val cases = Fixtures.cases(boardGeo, "cssColor", "tokens")
+        assertEquals(68, cases.size)
+        for (c in cases) {
+            val cssVar = c.args.getString(0)
+            val paletteName = c.args.getString(1)
+            val dark = c.args.getString(2) == "dark"
+            val color = resolveBoardTokenColor(cssVar, DesignTokens.palette(paletteName, dark))
+            val r = (color.red * 255f).roundToInt().coerceIn(0, 255)
+            val g = (color.green * 255f).roundToInt().coerceIn(0, 255)
+            val b = (color.blue * 255f).roundToInt().coerceIn(0, 255)
+            val actualHex = String.format(Locale.US, "#%02x%02x%02x", r, g, b)
+            assertEquals("cssColor $cssVar/$paletteName/${c.args.getString(2)}", c.result, actualHex)
+        }
+    }
+
+    @Test
+    fun boardWidgetConstantsAndSizeMatchTheWebClient() {
+        val boardWidgets = Fixtures.load("board-widgets.json")
+        val constants = boardWidgets.o("constants")
+        val actualSizes = JSONObject()
+        WIDGET_SIZES.forEach { (k, v) -> actualSizes.put(k, JSONArray(listOf(v.first, v.second))) }
+        assertTrue("WIDGET_SIZES", Fixtures.same(constants.o("WIDGET_SIZES"), actualSizes))
+
+        val actualKinds = JSONObject()
+        WIDGET_KINDS.forEach { (k, v) -> actualKinds.put(k, JSONArray(v)) }
+        assertTrue("WIDGET_KINDS", Fixtures.same(constants.o("WIDGET_KINDS"), actualKinds))
+
+        val sizeCases = Fixtures.cases(boardWidgets, "widgetSize")
+        assertEquals(30, sizeCases.size)
+        for (c in sizeCases) {
+            assertEquals("widgetSize ${c.args}", c.result, widgetSize(c.args.optJSONObject(0)))
         }
     }
 
