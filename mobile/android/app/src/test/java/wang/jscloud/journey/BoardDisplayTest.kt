@@ -126,7 +126,8 @@ class BoardDisplayTest {
                 for ((_, token) in NOTE) {
                     assertNotEquals(0L, resolveBoardTokenColor(token, colors).value.toLong())
                 }
-                assertEquals(colors.danger, resolveBoardTokenColor(PEN.getValue("red"), colors))
+                assertEquals(colors.inkRed, resolveBoardTokenColor(PEN.getValue("red"), colors))
+                assertNotEquals(colors.danger, colors.inkRed)
                 assertEquals(colors.primary, resolveBoardTokenColor(PEN.getValue("accent"), colors))
                 assertEquals(colors.noteYellow, resolveNoteCardColor("yellow", colors))
                 assertEquals(colors.noteGreen, resolveNoteCardColor("mint", colors))
@@ -172,8 +173,13 @@ class BoardDisplayTest {
 
         assertEquals("thumb", chooseImageAssetVariant(100.0, 100.0, 1.0, isGif = true, shouldPlayGif = false))
         assertEquals("full", chooseImageAssetVariant(100.0, 100.0, 1.0, isGif = true, shouldPlayGif = true))
-        assertEquals("thumb", chooseImageAssetVariant(200.0, 150.0, 0.5, isGif = false, shouldPlayGif = false))
-        assertEquals("full", chooseImageAssetVariant(400.0, 300.0, 0.8, isGif = false, shouldPlayGif = false))
+        assertEquals("thumb", chooseImageAssetVariant(200.0, 150.0, 0.5, isGif = false, shouldPlayGif = false, density = 1.0))
+        assertEquals("thumb", chooseImageAssetVariant(400.0, 300.0, 0.8, isGif = false, shouldPlayGif = false, density = 1.0))
+        assertEquals("full", chooseImageAssetVariant(520.0, 300.0, 0.8, isGif = false, shouldPlayGif = false, density = 1.0))
+        // High-density screens must compare physical pixels against 400px thumb cap.
+        assertEquals("full", chooseImageAssetVariant(200.0, 150.0, 0.8, isGif = false, shouldPlayGif = false, density = 2.625))
+        assertEquals("thumb", chooseImageAssetVariant(150.0, 120.0, 0.8, isGif = false, shouldPlayGif = false, density = 2.625))
+        assertEquals("full", chooseImageAssetVariant(180.0, 120.0, 0.8, isGif = false, shouldPlayGif = false, density = 3.0))
     }
 
     @Test
@@ -190,5 +196,61 @@ class BoardDisplayTest {
         val unknownWidget = boardItem("w-unk", "widget", extraContent = obj("kind" to "future"))
         assertEquals("S", widgetSize(unknownWidget))
         assertEquals("未知小组件", widgetDisplayLabel("future"))
+        assertEquals("地点分类", widgetDisplayLabel("places"))
+    }
+
+    @Test
+    fun boardFixDisplayRulesMatchWebBehavior() {
+        // #4: World-layer density freezes fontScale at 1f while preserving display density.
+        val worldDensity = boardWorldDensity(2.625f)
+        assertEquals(2.625f, worldDensity.density, 1e-6f)
+        assertEquals(1f, worldDensity.fontScale, 1e-6f)
+
+        // #5: Scaled text layout size scales with frame.scale so rotation centers match web.
+        val scaledAuto = scaledTextBoxSize(unscaledW = 100.0, unscaledH = 30.0, scale = 2.0, autoWidth = true, frameW = 80.0)
+        assertEquals(200.0, scaledAuto.w, 1e-6)
+        assertEquals(60.0, scaledAuto.h, 1e-6)
+        val scaledFixed = scaledTextBoxSize(unscaledW = 100.0, unscaledH = 30.0, scale = 0.5, autoWidth = false, frameW = 140.0)
+        assertEquals(140.0, scaledFixed.w, 1e-6)
+        assertEquals(20.0, scaledFixed.h, 1e-6)
+
+        // #9: Section border, radius, and title tab compensate for zoom.
+        val zoomedOutSection = sectionVisualMetrics(frameW = 500.0, zoom = 0.5, dashed = true)
+        assertEquals(18.0, zoomedOutSection.cornerRadiusDp, 1e-6)
+        assertEquals(4.0, zoomedOutSection.borderWidthDp, 1e-6)
+        assertEquals(12.0, zoomedOutSection.dashOnDp, 1e-6)
+        assertEquals(8.0, zoomedOutSection.dashOffDp, 1e-6)
+        assertEquals(1.5, zoomedOutSection.titleScale, 1e-6)
+        assertEquals(300.0, zoomedOutSection.titleMaxWidthDp, 1e-6)
+
+        val zoomedInSection = sectionVisualMetrics(frameW = 300.0, zoom = 2.0, dashed = false)
+        assertEquals(9.0, zoomedInSection.cornerRadiusDp, 1e-6)
+        assertEquals(0.75, zoomedInSection.borderWidthDp, 1e-6)
+        assertEquals(1.0, zoomedInSection.titleScale, 1e-6)
+        assertEquals(240.0, zoomedInSection.titleMaxWidthDp, 1e-6)
+
+        // #10: Dot grid centers align with CSS radial-gradient (+step/2).
+        val normalDots = boardDotGridSpec(BoardViewport(x = 0.0, y = 0.0, k = 1.0))
+        assertFalse(normalDots.sparse)
+        assertEquals(24.0, normalDots.stepDp, 1e-6)
+        assertEquals(12.0, normalDots.firstX, 1e-6)
+        assertEquals(12.0, normalDots.firstY, 1e-6)
+        val shiftedDots = boardDotGridSpec(BoardViewport(x = -6.0, y = 18.0, k = 0.25))
+        assertTrue(shiftedDots.sparse)
+        assertEquals(12.0, shiftedDots.stepDp, 1e-6)
+        assertEquals(0.0, shiftedDots.firstX, 1e-6)
+        assertEquals(0.0, shiftedDots.firstY, 1e-6)
+
+        // #11: Lock badge inversely scales by zoom.
+        assertEquals(2.0, lockBadgeScale(0.5), 1e-6)
+        assertEquals(0.5, lockBadgeScale(2.0), 1e-6)
+        assertEquals(1.0 / BOARD_ZOOM_MIN, lockBadgeScale(0.05), 1e-6)
+
+        // Detail 2 & 3: GIF repeat count preservation and density-scaled text outline stroke.
+        assertEquals(-1, resolveGifRepeatCount(-1, oneShot = false))
+        assertEquals(3, resolveGifRepeatCount(3, oneShot = false))
+        assertEquals(0, resolveGifRepeatCount(3, oneShot = true))
+        assertEquals(6.16f, textOutlineStrokePx(28f, 1f), 1e-4f)
+        assertEquals(16.17f, textOutlineStrokePx(28f, 2.625f), 1e-4f)
     }
 }

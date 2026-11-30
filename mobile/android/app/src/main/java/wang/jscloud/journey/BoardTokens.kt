@@ -21,7 +21,8 @@ fun resolveBoardTokenColor(cssVar: String, colors: DesignTokens.Colors): Color =
     when (cssVar) {
         "var(--ink-default)", "var(--text)" -> colors.text
         "var(--ink-accent)", "var(--accent)" -> colors.primary
-        "var(--ink-red)", "var(--danger)" -> colors.danger
+        "var(--ink-red)" -> colors.inkRed
+        "var(--danger)" -> colors.danger
         "var(--ink-orange)" -> colors.inkOrange
         "var(--ink-blue)" -> colors.inkBlue
         "var(--ink-purple)" -> colors.inkPurple
