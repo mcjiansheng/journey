@@ -25,9 +25,13 @@ import * as widgets from '../../app/src/board-widgets.js';
 import * as domain from '../../app/src/domain.js';
 import * as expenses from '../../app/src/expenses.js';
 import * as placeInfo from '../../app/src/place-information.js';
+import { cssName, cssAliases } from '../../scripts/design-token-names.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(here, '..', 'fixtures');
+const tokens = JSON.parse(
+  await readFile(path.resolve(here, '..', '..', 'design', 'tokens.json'), 'utf8'),
+);
 const json = (value) => {
   const text = JSON.stringify(value);
   return text === undefined ? null : JSON.parse(text);
@@ -336,6 +340,44 @@ function richTextFixture() {
 }
 
 // ---------------------------------------------------------------------------
+// CSS 变量 → 实际色值（B2 修正 0）。PEN、HL、NOTE（board.js）与 NOTE_TEXT_COLORS
+// （rich-text.js）里写的是 CSS 变量，浏览器按 tokens.css 取色，tokens.css 由
+// design/tokens.json 生成。cssColor 按同一套规则（scripts/design-token-names.mjs）
+// 算出每个变量在每套色板、浅深两种模式下的颜色；两端按自己的取色逻辑逐条比对，
+// 取错 token 时测试会失败。变量在 tokens.json 里找不到时直接让生成失败。
+// ---------------------------------------------------------------------------
+function cssColor(variable, palette, mode) {
+  const name = /^var\(--([a-z0-9-]+)\)$/.exec(variable)?.[1];
+  if (!name) throw new Error(`不是 CSS 变量：${variable}`);
+  const target = cssAliases[name] ?? name;
+  const values = tokens.palettes[palette]?.[mode];
+  if (!values) throw new Error(`design/tokens.json 没有 ${palette}/${mode}`);
+  const key = Object.keys(values).find((k) => cssName(k) === target);
+  if (!key) throw new Error(`design/tokens.json 没有 --${target}（${variable}）`);
+  return values[key].toLowerCase();
+}
+
+function tokenColorCases() {
+  const used = [
+    ...Object.values(board.PEN),
+    ...Object.values(board.HL),
+    ...Object.values(board.NOTE),
+    ...rich.NOTE_TEXT_COLORS.map((c) => c.value),
+  ];
+  const cases = [];
+  for (const variable of [...new Set(used)])
+    for (const palette of Object.keys(tokens.palettes))
+      for (const mode of ['light', 'dark'])
+        cases.push({
+          module: 'tokens',
+          fn: 'cssColor',
+          args: [variable, palette, mode],
+          result: cssColor(variable, palette, mode),
+        });
+  return cases;
+}
+
+// ---------------------------------------------------------------------------
 // board-geometry.json (app/src/board.js + app/src/board-geometry.js)
 // ---------------------------------------------------------------------------
 function boardGeometryFixture() {
@@ -597,7 +639,15 @@ function boardGeometryFixture() {
   b.call('itemRotation', {});
 
   return {
-    ...header(['app/src/board.js', 'app/src/board-geometry.js']),
+    ...header(
+      [
+        'app/src/board.js',
+        'app/src/board-geometry.js',
+        'app/src/rich-text.js',
+        'design/tokens.json',
+      ],
+      'module 为 tokens 的 cssColor 用例：args 为 [CSS 变量, 色板, "light" 或 "dark"]，result 为浏览器在该色板与模式下取到的颜色（PEN、HL、NOTE、NOTE_TEXT_COLORS 用到的每个变量，由 design/tokens.json 计算）。',
+    ),
     constants: {
       DEFAULT_ZOOM: board.DEFAULT_ZOOM,
       BOARD_STYLE_KEYS: json(board.BOARD_STYLE_KEYS),
@@ -618,6 +668,7 @@ function boardGeometryFixture() {
     cases: [
       ...b.cases.map((c) => ({ module: 'board', ...c })),
       ...g.cases.map((c) => ({ module: 'board-geometry', ...c })),
+      ...tokenColorCases(),
     ],
   };
 }

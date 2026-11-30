@@ -1675,29 +1675,19 @@
 /* ==========================================================================
    Sticker styles, rich notes, galleries and checklists (2026-11-11 second pass)
    ========================================================================== */
+/* Pen and note-text colors (--ink-red, --ink-orange, --ink-blue, --ink-purple) are
+   design tokens (design/tokens.json → tokens.css), shared with the native clients. */
 .board-container {
-  --ink-red: #b93a2e;
-  --ink-orange: #b75f0c;
-  --ink-blue: #2a5fb8;
-  --ink-purple: #7346b0;
   --ink-accent: var(--accent);
   --kraft: #cfae82;
   --kraft-ink: #3c2a16;
   --tape: #f3e3a6b8;
 }
 :root:where([data-theme='dark']) .board-container {
-  --ink-red: #ffa89c;
-  --ink-orange: #ffb871;
-  --ink-blue: #9fc4ff;
-  --ink-purple: #d2b2ff;
   --tape: #e9d48fa0;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme='light']):not([data-theme='dark'])) .board-container {
-    --ink-red: #ffa89c;
-    --ink-orange: #ffb871;
-    --ink-blue: #9fc4ff;
-    --ink-purple: #d2b2ff;
     --tape: #e9d48fa0;
   }
 }

@@ -1,8 +1,10 @@
 {
-  "$comment": "由 mobile/tools/generate-fixtures.mjs 从网页端代码生成，不要手改。网页端函数改动后重新运行该脚本。",
+  "$comment": "由 mobile/tools/generate-fixtures.mjs 从网页端代码生成，不要手改。网页端函数改动后重新运行该脚本。 module 为 tokens 的 cssColor 用例：args 为 [CSS 变量, 色板, \"light\" 或 \"dark\"]，result 为浏览器在该色板与模式下取到的颜色（PEN、HL、NOTE、NOTE_TEXT_COLORS 用到的每个变量，由 design/tokens.json 计算）。",
   "sources": [
     "app/src/board.js",
-    "app/src/board-geometry.js"
+    "app/src/board-geometry.js",
+    "app/src/rich-text.js",
+    "design/tokens.json"
   ],
   "constants": {
     "DEFAULT_ZOOM": 0.8,
@@ -15828,6 +15830,686 @@
         8
       ],
       "result": false
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-default)",
+        "forest",
+        "light"
+      ],
+      "result": "#22302a"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-default)",
+        "forest",
+        "dark"
+      ],
+      "result": "#e4ebe6"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-default)",
+        "atlas",
+        "light"
+      ],
+      "result": "#193d51"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-default)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#e2edf3"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-accent)",
+        "forest",
+        "light"
+      ],
+      "result": "#2f6b57"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-accent)",
+        "forest",
+        "dark"
+      ],
+      "result": "#8fcbb0"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-accent)",
+        "atlas",
+        "light"
+      ],
+      "result": "#176b88"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-accent)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#8ecce2"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-red)",
+        "forest",
+        "light"
+      ],
+      "result": "#b93a2e"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-red)",
+        "forest",
+        "dark"
+      ],
+      "result": "#ffa89c"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-red)",
+        "atlas",
+        "light"
+      ],
+      "result": "#b93a2e"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-red)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#ffa89c"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-orange)",
+        "forest",
+        "light"
+      ],
+      "result": "#b75f0c"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-orange)",
+        "forest",
+        "dark"
+      ],
+      "result": "#ffb871"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-orange)",
+        "atlas",
+        "light"
+      ],
+      "result": "#b75f0c"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-orange)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#ffb871"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-blue)",
+        "forest",
+        "light"
+      ],
+      "result": "#2a5fb8"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-blue)",
+        "forest",
+        "dark"
+      ],
+      "result": "#9fc4ff"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-blue)",
+        "atlas",
+        "light"
+      ],
+      "result": "#2a5fb8"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-blue)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#9fc4ff"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-purple)",
+        "forest",
+        "light"
+      ],
+      "result": "#7346b0"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-purple)",
+        "forest",
+        "dark"
+      ],
+      "result": "#d2b2ff"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-purple)",
+        "atlas",
+        "light"
+      ],
+      "result": "#7346b0"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--ink-purple)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#d2b2ff"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-yellow)",
+        "forest",
+        "light"
+      ],
+      "result": "#f2cf3a"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-yellow)",
+        "forest",
+        "dark"
+      ],
+      "result": "#e3c33a"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-yellow)",
+        "atlas",
+        "light"
+      ],
+      "result": "#f2cf3a"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-yellow)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#e3c33a"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-green)",
+        "forest",
+        "light"
+      ],
+      "result": "#5fc487"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-green)",
+        "forest",
+        "dark"
+      ],
+      "result": "#56b87c"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-green)",
+        "atlas",
+        "light"
+      ],
+      "result": "#5fc487"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-green)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#56b87c"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-blue)",
+        "forest",
+        "light"
+      ],
+      "result": "#58a9dc"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-blue)",
+        "forest",
+        "dark"
+      ],
+      "result": "#5aa5d6"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-blue)",
+        "atlas",
+        "light"
+      ],
+      "result": "#58a9dc"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-blue)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#5aa5d6"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-pink)",
+        "forest",
+        "light"
+      ],
+      "result": "#ee7f78"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-pink)",
+        "forest",
+        "dark"
+      ],
+      "result": "#e07f79"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-pink)",
+        "atlas",
+        "light"
+      ],
+      "result": "#ee7f78"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--hl-pink)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#e07f79"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-yellow)",
+        "forest",
+        "light"
+      ],
+      "result": "#f6e9b0"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-yellow)",
+        "forest",
+        "dark"
+      ],
+      "result": "#564c22"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-yellow)",
+        "atlas",
+        "light"
+      ],
+      "result": "#f6e9b0"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-yellow)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#564c22"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-green)",
+        "forest",
+        "light"
+      ],
+      "result": "#d2e8d6"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-green)",
+        "forest",
+        "dark"
+      ],
+      "result": "#27453a"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-green)",
+        "atlas",
+        "light"
+      ],
+      "result": "#d2e8d6"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-green)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#27453a"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-blue)",
+        "forest",
+        "light"
+      ],
+      "result": "#d0e4f0"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-blue)",
+        "forest",
+        "dark"
+      ],
+      "result": "#234456"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-blue)",
+        "atlas",
+        "light"
+      ],
+      "result": "#d0e4f0"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-blue)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#234456"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-pink)",
+        "forest",
+        "light"
+      ],
+      "result": "#f4d6d1"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-pink)",
+        "forest",
+        "dark"
+      ],
+      "result": "#58322f"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-pink)",
+        "atlas",
+        "light"
+      ],
+      "result": "#f4d6d1"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-pink)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#58322f"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-purple)",
+        "forest",
+        "light"
+      ],
+      "result": "#dfd8ef"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-purple)",
+        "forest",
+        "dark"
+      ],
+      "result": "#3c3558"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-purple)",
+        "atlas",
+        "light"
+      ],
+      "result": "#dfd8ef"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-purple)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#3c3558"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-gray)",
+        "forest",
+        "light"
+      ],
+      "result": "#e7e9e4"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-gray)",
+        "forest",
+        "dark"
+      ],
+      "result": "#2d3632"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-gray)",
+        "atlas",
+        "light"
+      ],
+      "result": "#e7e9e4"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--note-gray)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#2d3632"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--text)",
+        "forest",
+        "light"
+      ],
+      "result": "#22302a"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--text)",
+        "forest",
+        "dark"
+      ],
+      "result": "#e4ebe6"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--text)",
+        "atlas",
+        "light"
+      ],
+      "result": "#193d51"
+    },
+    {
+      "module": "tokens",
+      "fn": "cssColor",
+      "args": [
+        "var(--text)",
+        "atlas",
+        "dark"
+      ],
+      "result": "#e2edf3"
     }
   ]
 }

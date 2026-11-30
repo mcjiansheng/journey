@@ -37,6 +37,7 @@ enum DesignTokens {
     let notePink: Color
     let notePurple: Color
     let noteGray: Color
+    let inkRed: Color
     let inkOrange: Color
     let inkBlue: Color
     let inkPurple: Color
@@ -90,9 +91,10 @@ enum DesignTokens {
     notePink: adaptive(0xf4d6d1ff, 0x58322fff),
     notePurple: adaptive(0xdfd8efff, 0x3c3558ff),
     noteGray: adaptive(0xe7e9e4ff, 0x2d3632ff),
-    inkOrange: adaptive(0xc9661fff, 0xf0a060ff),
-    inkBlue: adaptive(0x2a6fb8ff, 0x7db6eeff),
-    inkPurple: adaptive(0x7651b8ff, 0xb79cf0ff),
+    inkRed: adaptive(0xb93a2eff, 0xffa89cff),
+    inkOrange: adaptive(0xb75f0cff, 0xffb871ff),
+    inkBlue: adaptive(0x2a5fb8ff, 0x9fc4ffff),
+    inkPurple: adaptive(0x7346b0ff, 0xd2b2ffff),
     hlYellow: adaptive(0xf2cf3aff, 0xe3c33aff),
     hlGreen: adaptive(0x5fc487ff, 0x56b87cff),
     hlBlue: adaptive(0x58a9dcff, 0x5aa5d6ff),
@@ -137,9 +139,10 @@ enum DesignTokens {
     notePink: adaptive(0xf4d6d1ff, 0x58322fff),
     notePurple: adaptive(0xdfd8efff, 0x3c3558ff),
     noteGray: adaptive(0xe7e9e4ff, 0x2d3632ff),
-    inkOrange: adaptive(0xc9661fff, 0xf0a060ff),
-    inkBlue: adaptive(0x2a6fb8ff, 0x7db6eeff),
-    inkPurple: adaptive(0x7651b8ff, 0xb79cf0ff),
+    inkRed: adaptive(0xb93a2eff, 0xffa89cff),
+    inkOrange: adaptive(0xb75f0cff, 0xffb871ff),
+    inkBlue: adaptive(0x2a5fb8ff, 0x9fc4ffff),
+    inkPurple: adaptive(0x7346b0ff, 0xd2b2ffff),
     hlYellow: adaptive(0xf2cf3aff, 0xe3c33aff),
     hlGreen: adaptive(0x5fc487ff, 0x56b87cff),
     hlBlue: adaptive(0x58a9dcff, 0x5aa5d6ff),
