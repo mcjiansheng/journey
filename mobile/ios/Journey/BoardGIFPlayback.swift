@@ -24,10 +24,18 @@ enum BoardGIFPlayback: Hashable {
       let screen = CGRect(
         origin: viewport.toScreen(frame.origin),
         size: CGSize(width: frame.width * viewport.k, height: frame.height * viewport.k))
-      guard screen.width >= 48, screen.intersects(visible) else { return nil }
+      guard screen.width >= 48, visible.intersects(rotatedBounds(screen, item: item)) else { return nil }
       let dx = screen.midX - visible.midX
       let dy = screen.midY - visible.midY
       return (item.id, dx * dx + dy * dy)
     }.sorted { $0.distance < $1.distance }.map(\.id)
+  }
+
+  private static func rotatedBounds(_ frame: CGRect, item: JSON) -> CGRect {
+    let rotation = BoardDisplay.itemRotation(item)
+    guard rotation != 0 else { return frame }
+    return frame.offsetBy(dx: -frame.midX, dy: -frame.midY)
+      .applying(CGAffineTransform(rotationAngle: rotation * .pi / 180))
+      .offsetBy(dx: frame.midX, dy: frame.midY)
   }
 }

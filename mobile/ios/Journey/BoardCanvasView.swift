@@ -41,7 +41,7 @@ struct BoardCanvasView: View {
           BoardPatternView(viewport: display)
           ForEach(arranged) { item in
             let frame = BoardViewport.frame(item)
-            if onStage(frame, in: visible) {
+            if onStage(frame, in: visible) || eligibleIDs.contains(item.id) {
               let playback: BoardGIFPlayback = playing.contains(item.id)
                 ? (reduceMotion ? .once : .automatic) : .still
               BoardObjectView(

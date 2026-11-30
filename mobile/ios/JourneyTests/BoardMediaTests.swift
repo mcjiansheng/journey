@@ -55,6 +55,8 @@ struct BoardMediaTests {
     let galleryEligible = BoardGIFPlayback.eligibleIDs(items, galleryIndices: ["gallery": 1],
                                                        viewport: viewport, stage: stage)
     #expect(galleryEligible.contains("gallery"))
+    let edge = item("rotated", x: 305, width: 48, rotation: 45, content: photo)
+    #expect(BoardGIFPlayback.eligibleIDs([edge], galleryIndices: [:], viewport: viewport, stage: stage) == ["rotated"])
   }
 
   @MainActor @Test func imageRemainsVisibleWhileAReplacementLoads() async throws {
@@ -150,10 +152,13 @@ struct BoardMediaTests {
                       pixelEdge: pixelEdge, playback: playback, attempt: 0)
   }
 
-  private func item(_ id: String, x: Double, width: Double, content: JSON) -> JSON {
+  private func item(_ id: String, x: Double, width: Double, rotation: Double = 0, content: JSON) -> JSON {
     .object([
       "id": .string(id), "content": content,
-      "frame": .object(["x": .number(x), "y": .number(56), "w": .number(width), "h": .number(48)]),
+      "frame": .object([
+        "x": .number(x), "y": .number(56), "w": .number(width), "h": .number(48),
+        "rotation": .number(rotation),
+      ]),
     ])
   }
 
