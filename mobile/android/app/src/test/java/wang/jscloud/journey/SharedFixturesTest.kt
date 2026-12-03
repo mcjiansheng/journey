@@ -379,6 +379,314 @@ class SharedFixturesTest {
         for (c in sizeCases) {
             assertEquals("widgetSize ${c.args}", c.result, widgetSize(c.args.optJSONObject(0)))
         }
+
+        assertEquals(constants.getDouble("WIDGET_SCALE_MIN"), WIDGET_SCALE_MIN, 1e-9)
+        assertEquals(constants.getDouble("WIDGET_SCALE_MAX"), WIDGET_SCALE_MAX, 1e-9)
+        val scaleCases = Fixtures.cases(boardWidgets, "widgetScale")
+        assertEquals(30, scaleCases.size)
+        for (c in scaleCases) {
+            assertEquals(
+                "widgetScale ${c.args}",
+                (c.result as Number).toDouble(),
+                widgetScale(c.args.optJSONObject(0)),
+                1e-9,
+            )
+        }
+    }
+
+    @Test
+    fun plainToRichTextMatchesTheWebClient() {
+        val rt = Fixtures.load("rich-text.json")
+        val cases = Fixtures.cases(rt, "plainToRichText")
+        assertEquals(5, cases.size)
+        for (c in cases) {
+            val input = if (c.args.length() == 0 || c.args.isNull(0)) "" else c.args.getString(0)
+            assertEquals("plainToRichText ${c.args}", c.result, plainToRichText(input))
+        }
+    }
+
+    @Test
+    fun boardGeometryEditFunctionsMatchTheWebClient() {
+        val boardGeo = Fixtures.load("board-geometry.json")
+
+        fun pt(o: JSONObject) = BoardPoint(o.getDouble("x"), o.getDouble("y"))
+        fun ptJson(p: BoardPoint) = obj("x" to p.x, "y" to p.y)
+        fun rect(o: JSONObject) = BoardRect(o.getDouble("x"), o.getDouble("y"), o.getDouble("w"), o.getDouble("h"))
+        fun rectJson(r: BoardRect) = obj("x" to r.x, "y" to r.y, "w" to r.w, "h" to r.h)
+        fun size(o: JSONObject) = BoardSize(o.getDouble("w"), o.getDouble("h"))
+        fun frame(o: JSONObject) = BoardFrame.fromJson(o)
+        fun frameWithInputKeys(input: JSONObject, f: BoardFrame): JSONObject =
+            input.copyJson().apply {
+                put("x", f.x)
+                put("y", f.y)
+                put("w", f.w)
+                put("h", f.h)
+                if (has("rotation") || f.rotation != 0.0) put("rotation", f.rotation)
+                if (has("scale")) put("scale", f.scale)
+            }
+
+        val scaledCases = Fixtures.cases(boardGeo, "scaled", "board")
+        assertEquals(55, scaledCases.size)
+        for (c in scaledCases) {
+            val item = c.args.getJSONObject(0)
+            val f0 = frame(c.args.getJSONObject(1))
+            val b0 = size(c.args.getJSONObject(2))
+            val sx = c.args.getDouble(3)
+            val sy = c.args.getDouble(4)
+            val anchor = if (c.args.length() > 5 && !c.args.isNull(5)) c.args.getString(5) else "se"
+            val actual = scaled(item, f0, b0, sx, sy, anchor).toJson()
+            assertTrue("scaled ${c.args}: expected=${c.result} actual=$actual", Fixtures.same(c.result, actual))
+        }
+
+        val keepAnchorCases = Fixtures.cases(boardGeo, "keepAnchor", "board-geometry")
+        assertEquals(5, keepAnchorCases.size)
+        for (c in keepAnchorCases) {
+            val prevJson = c.args.getJSONObject(0)
+            val nextJson = c.args.getJSONObject(1)
+            val anchor = c.args.getString(2)
+            val res = keepAnchor(frame(prevJson), frame(nextJson), anchor)
+            val actual = frameWithInputKeys(nextJson, res)
+            assertTrue("keepAnchor ${c.args}: expected=${c.result} actual=$actual", Fixtures.same(c.result, actual))
+        }
+
+        val toLocalCases = Fixtures.cases(boardGeo, "toLocal", "board-geometry")
+        assertEquals(1, toLocalCases.size)
+        for (c in toLocalCases) {
+            val actual = ptJson(toLocal(pt(c.args.getJSONObject(0)), frame(c.args.getJSONObject(1))))
+            assertTrue("toLocal ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val rotatePointCases = Fixtures.cases(boardGeo, "rotatePoint", "board-geometry")
+        assertEquals(3, rotatePointCases.size)
+        for (c in rotatePointCases) {
+            val actual = ptJson(rotatePoint(pt(c.args.getJSONObject(0)), pt(c.args.getJSONObject(1)), c.args.getDouble(2)))
+            assertTrue("rotatePoint ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val normalizeAngleCases = Fixtures.cases(boardGeo, "normalizeAngle", "board-geometry")
+        assertEquals(5, normalizeAngleCases.size)
+        for (c in normalizeAngleCases) {
+            assertEquals(
+                "normalizeAngle ${c.args}",
+                (c.result as Number).toDouble(),
+                normalizeAngle(c.args.getDouble(0)),
+                1e-9,
+            )
+        }
+
+        val frameCenterCases = Fixtures.cases(boardGeo, "frameCenter", "board-geometry")
+        assertEquals(1, frameCenterCases.size)
+        for (c in frameCenterCases) {
+            assertTrue("frameCenter", Fixtures.same(c.result, ptJson(frameCenter(frame(c.args.getJSONObject(0))))))
+        }
+
+        val frameCornersCases = Fixtures.cases(boardGeo, "frameCorners", "board-geometry")
+        assertEquals(1, frameCornersCases.size)
+        for (c in frameCornersCases) {
+            val actual = JSONArray(frameCorners(frame(c.args.getJSONObject(0))).map(::ptJson))
+            assertTrue("frameCorners", Fixtures.same(c.result, actual))
+        }
+
+        val frameBoundsCases = Fixtures.cases(boardGeo, "frameBounds", "board-geometry")
+        assertEquals(2, frameBoundsCases.size)
+        for (c in frameBoundsCases) {
+            val actual = rectJson(frameBounds(frame(c.args.getJSONObject(0))))
+            assertTrue("frameBounds ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val unionBoundsCases = Fixtures.cases(boardGeo, "unionBounds", "board-geometry")
+        assertEquals(2, unionBoundsCases.size)
+        for (c in unionBoundsCases) {
+            val boxes = c.args.getJSONArray(0).rows().map(::rect)
+            val actual = unionBounds(boxes)?.let(::rectJson)
+            assertTrue("unionBounds ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val groupBoundsCases = Fixtures.cases(boardGeo, "groupBounds", "board-geometry")
+        assertEquals(1, groupBoundsCases.size)
+        for (c in groupBoundsCases) {
+            val frames = c.args.getJSONArray(0).rows().map(::frame)
+            val actual = groupBounds(frames)?.let(::rectJson)
+            assertTrue("groupBounds ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val intersectsCases = Fixtures.cases(boardGeo, "intersects", "board-geometry")
+        assertEquals(2, intersectsCases.size)
+        for (c in intersectsCases) {
+            assertEquals(
+                "intersects ${c.args}",
+                c.result,
+                intersects(rect(c.args.getJSONObject(0)), rect(c.args.getJSONObject(1))),
+            )
+        }
+
+        val containsCases = Fixtures.cases(boardGeo, "contains", "board-geometry")
+        assertEquals(2, containsCases.size)
+        for (c in containsCases) {
+            assertEquals(
+                "contains ${c.args}",
+                c.result,
+                contains(rect(c.args.getJSONObject(0)), rect(c.args.getJSONObject(1))),
+            )
+        }
+
+        val overlapShareCases = Fixtures.cases(boardGeo, "overlapShare", "board-geometry")
+        assertEquals(2, overlapShareCases.size)
+        for (c in overlapShareCases) {
+            assertEquals(
+                "overlapShare ${c.args}",
+                (c.result as Number).toDouble(),
+                overlapShare(rect(c.args.getJSONObject(0)), rect(c.args.getJSONObject(1))),
+                1e-9,
+            )
+        }
+
+        val inSectionCases = Fixtures.cases(boardGeo, "inSection", "board-geometry")
+        assertEquals(3, inSectionCases.size)
+        for (c in inSectionCases) {
+            val isSec = c.args.length() > 2 && c.args.optBoolean(2, false)
+            assertEquals(
+                "inSection ${c.args}",
+                c.result,
+                inSection(frame(c.args.getJSONObject(0)), rect(c.args.getJSONObject(1)), isSec),
+            )
+        }
+
+        val rectFromCases = Fixtures.cases(boardGeo, "rectFrom", "board-geometry")
+        assertEquals(1, rectFromCases.size)
+        for (c in rectFromCases) {
+            val actual = rectJson(rectFrom(pt(c.args.getJSONObject(0)), pt(c.args.getJSONObject(1))))
+            assertTrue("rectFrom", Fixtures.same(c.result, actual))
+        }
+
+        val handleAngleCases = Fixtures.cases(boardGeo, "handleAngle", "board-geometry")
+        assertEquals(2, handleAngleCases.size)
+        for (c in handleAngleCases) {
+            assertEquals(
+                "handleAngle ${c.args}",
+                (c.result as Number).toDouble(),
+                handleAngle(pt(c.args.getJSONObject(0)), pt(c.args.getJSONObject(1))),
+                1e-9,
+            )
+        }
+
+        val snapAngleCases = Fixtures.cases(boardGeo, "snapAngle", "board-geometry")
+        assertEquals(14, snapAngleCases.size)
+        for (c in snapAngleCases) {
+            val step = c.args.length() > 1 && c.args.optBoolean(1, false)
+            assertEquals(
+                "snapAngle ${c.args}",
+                (c.result as Number).toDouble(),
+                snapAngle(c.args.getDouble(0), step),
+                1e-9,
+            )
+        }
+
+        val rotateFramesCases = Fixtures.cases(boardGeo, "rotateFrames", "board-geometry")
+        assertEquals(1, rotateFramesCases.size)
+        for (c in rotateFramesCases) {
+            val inputMap = c.args.getJSONObject(0)
+            val frames = mutableMapOf<String, BoardFrame>()
+            inputMap.keys().forEach { id -> frames[id] = frame(inputMap.getJSONObject(id)) }
+            val rotated = rotateFrames(frames, pt(c.args.getJSONObject(1)), c.args.getDouble(2))
+            val actual = JSONObject()
+            rotated.forEach { (id, f) ->
+                actual.put(
+                    id,
+                    inputMap.getJSONObject(id).copyJson().apply {
+                        put("x", f.x)
+                        put("y", f.y)
+                        put("rotation", f.rotation)
+                    },
+                )
+            }
+            assertTrue("rotateFrames: expected=${c.result} actual=$actual", Fixtures.same(c.result, actual))
+        }
+
+        val snapToGuidesCases = Fixtures.cases(boardGeo, "snapToGuides", "board-geometry")
+        assertEquals(3, snapToGuidesCases.size)
+        for (c in snapToGuidesCases) {
+            val moving = rect(c.args.getJSONObject(0))
+            val others = c.args.getJSONArray(1).rows().map(::rect)
+            val threshold = c.args.getDouble(2)
+            val near = if (c.args.length() > 3 && !c.args.isNull(3)) c.args.getDouble(3) else Double.POSITIVE_INFINITY
+            val res = snapToGuides(moving, others, threshold, near)
+            val actual =
+                obj(
+                    "dx" to res.dx,
+                    "dy" to res.dy,
+                    "guides" to
+                        JSONArray(
+                            res.guides.map { g ->
+                                obj("axis" to g.axis, "pos" to g.pos, "from" to g.from, "to" to g.to)
+                            }
+                        ),
+                )
+            assertTrue("snapToGuides ${c.args}: expected=${c.result} actual=$actual", Fixtures.same(c.result, actual))
+        }
+
+        val alignFramesCases = Fixtures.cases(boardGeo, "alignFrames", "board-geometry")
+        assertEquals(8, alignFramesCases.size)
+        for (c in alignFramesCases) {
+            val inputMap = c.args.getJSONObject(0)
+            val frames = mutableMapOf<String, BoardFrame>()
+            inputMap.keys().forEach { id -> frames[id] = frame(inputMap.getJSONObject(id)) }
+            val aligned = alignFrames(frames, c.args.getString(1))
+            val actual = JSONObject()
+            aligned.forEach { (id, f) ->
+                actual.put(
+                    id,
+                    inputMap.getJSONObject(id).copyJson().apply {
+                        put("x", f.x)
+                        put("y", f.y)
+                    },
+                )
+            }
+            assertTrue("alignFrames ${c.args}: expected=${c.result} actual=$actual", Fixtures.same(c.result, actual))
+        }
+
+        val scaleStrokeCases = Fixtures.cases(boardGeo, "scaleStrokePoints", "board-geometry")
+        assertEquals(2, scaleStrokeCases.size)
+        for (c in scaleStrokeCases) {
+            val ptsArr = c.args.getJSONArray(0)
+            val pts = (0 until ptsArr.length()).map { i ->
+                val p = ptsArr.getJSONArray(i)
+                p.getDouble(0) to p.getDouble(1)
+            }
+            val scaledPts = scaleStrokePoints(pts, frame(c.args.getJSONObject(1)), frame(c.args.getJSONObject(2)))
+            val actual = JSONArray(scaledPts.map { (x, y) -> JSONArray(listOf(x, y)) })
+            assertTrue("scaleStrokePoints ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val segCases = Fixtures.cases(boardGeo, "segmentDistance", "board-geometry")
+        assertEquals(2, segCases.size)
+        for (c in segCases) {
+            val actual =
+                segmentDistance(
+                    c.args.getDouble(0),
+                    c.args.getDouble(1),
+                    c.args.getDouble(2),
+                    c.args.getDouble(3),
+                    c.args.getDouble(4),
+                    c.args.getDouble(5),
+                    c.args.getDouble(6),
+                    c.args.getDouble(7),
+                )
+            assertEquals("segmentDistance ${c.args}", (c.result as Number).toDouble(), actual, 1e-9)
+        }
+
+        val strokeHitCases = Fixtures.cases(boardGeo, "strokeHit", "board-geometry")
+        assertEquals(3, strokeHitCases.size)
+        for (c in strokeHitCases) {
+            val actual =
+                strokeHit(
+                    c.args.getJSONObject(0),
+                    pt(c.args.getJSONObject(1)),
+                    pt(c.args.getJSONObject(2)),
+                    c.args.getDouble(3),
+                )
+            assertEquals("strokeHit ${c.args}", c.result, actual)
+        }
     }
 
     @Test

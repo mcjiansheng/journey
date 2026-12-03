@@ -44,9 +44,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -128,6 +135,12 @@ fun BoardItemView(
     reducedMotion: Boolean,
     onManualPlayGif: (String) -> Unit,
     onOneShotGifComplete: (String) -> Unit,
+    selected: Boolean = false,
+    marqueeActive: Boolean = false,
+    onTodoToggle: ((JSONObject) -> Unit)? = null,
+    onTextMeasure: ((BoardSize) -> Unit)? = null,
+    a11yActions: List<CustomAccessibilityAction> = emptyList(),
+    onA11yClick: (() -> Unit)? = null,
 ) {
     val renderKind = boardItemRenderKind(item)
     if (renderKind == BoardItemRenderKind.SKIP) return
@@ -139,6 +152,7 @@ fun BoardItemView(
     val rotation = itemRotation(item).toFloat()
     val locked = itemLocked(item)
     val palette = LocalJourneyPalette.current
+    val a11yLabel = remember(item.toString(), selected) { boardItemAccessibilityLabel(item, selected) }
 
     val sizeModifier =
         if (renderKind == BoardItemRenderKind.TEXT) {
@@ -156,14 +170,23 @@ fun BoardItemView(
                 }
                 .semantics {
                     testTag = "board-item-$id"
-                    if (locked) contentDescription = "已锁定"
+                    contentDescription = a11yLabel
+                    if (a11yActions.isNotEmpty()) {
+                        customActions = a11yActions
+                    }
+                    if (onA11yClick != null) {
+                        onClick(label = "选中或打开操作菜单") {
+                            onA11yClick()
+                            true
+                        }
+                    }
                 }
     ) {
         when (renderKind) {
             BoardItemRenderKind.NOTE -> NoteItemView(f, content, style, designColors, palette)
             BoardItemRenderKind.TEXT -> {
                 val textScale = (itemFrameObj(item)?.d("scale", 1.0) ?: 1.0).toFloat().coerceAtLeast(0.1f)
-                TextItemView(f, textScale, content, style, designColors, palette)
+                TextItemView(f, textScale, content, style, designColors, palette, onTextMeasure)
             }
             BoardItemRenderKind.EMOJI -> EmojiItemView(f, content, style)
             BoardItemRenderKind.IMAGE ->
@@ -198,41 +221,21 @@ fun BoardItemView(
                     onManualPlayGif = { onManualPlayGif(id) },
                     onOneShotGifComplete = { onOneShotGifComplete(id) },
                 )
-            BoardItemRenderKind.TODO -> TodoItemView(content, style, designColors, palette)
+            BoardItemRenderKind.TODO ->
+                TodoItemView(
+                    content = content,
+                    style = style,
+                    designColors = designColors,
+                    palette = palette,
+                    locked = locked,
+                    marqueeActive = marqueeActive,
+                    onTodoToggle = onTodoToggle,
+                )
             BoardItemRenderKind.SECTION -> SectionItemView(f, zoom, content, style, designColors, palette)
             BoardItemRenderKind.STROKE -> StrokeItemView(content, style, designColors, palette.dark)
             BoardItemRenderKind.WIDGET -> WidgetPlaceholderView(f, content, style, designColors, palette)
             BoardItemRenderKind.UNKNOWN -> UnknownItemPlaceholderView(content, designColors, palette)
             BoardItemRenderKind.SKIP -> Unit
-        }
-
-        if (locked) {
-            val lockScale = lockBadgeScale(zoom.toDouble()).toFloat()
-            Surface(
-                modifier =
-                    Modifier.align(Alignment.TopEnd)
-                        .offset(x = 11.dp, y = (-11).dp)
-                        .size(22.dp)
-                        .graphicsLayer {
-                            transformOrigin = TransformOrigin.Center
-                            scaleX = lockScale
-                            scaleY = lockScale
-                        }
-                        .semantics { testTag = "board-lock-$id" },
-                shape = CircleShape,
-                color = designColors.surface,
-                shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, palette.border),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Outlined.Lock,
-                        contentDescription = "已锁定",
-                        tint = palette.muted,
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -362,6 +365,7 @@ private fun TextItemView(
     style: JSONObject,
     designColors: DesignTokens.Colors,
     palette: JourneyPalette,
+    onTextMeasure: ((BoardSize) -> Unit)? = null,
 ) {
     val sizeKey = style.s("size").ifBlank { "body" }
     val variant = style.s("variant").ifBlank { "plain" }
@@ -398,24 +402,29 @@ private fun TextItemView(
     Box(
         modifier =
             Modifier.layout { measurable, _ ->
-                val childConstraints =
-                    if (autoWidth) Constraints()
-                    else Constraints.fixedWidth(max(24.0, f.w / scale).dp.roundToPx())
-                val placeable = measurable.measure(childConstraints)
-                val scaledDp =
-                    scaledTextBoxSize(
-                        unscaledW = (placeable.width / density).toDouble(),
-                        unscaledH = (placeable.height / density).toDouble(),
-                        scale = scale.toDouble(),
-                        autoWidth = autoWidth,
-                        frameW = f.w,
-                    )
-                val scaledW = scaledDp.w.dp.roundToPx()
-                val scaledH = scaledDp.h.dp.roundToPx()
-                layout(scaledW, scaledH) {
-                    placeable.place(0, 0)
+                    val childConstraints =
+                        if (autoWidth) Constraints()
+                        else Constraints.fixedWidth(max(24.0, f.w / scale).dp.roundToPx())
+                    val placeable = measurable.measure(childConstraints)
+                    val scaledDp =
+                        scaledTextBoxSize(
+                            unscaledW = (placeable.width / density).toDouble(),
+                            unscaledH = (placeable.height / density).toDouble(),
+                            scale = scale.toDouble(),
+                            autoWidth = autoWidth,
+                            frameW = f.w,
+                        )
+                    val scaledW = scaledDp.w.dp.roundToPx()
+                    val scaledH = scaledDp.h.dp.roundToPx()
+                    layout(scaledW, scaledH) {
+                        placeable.place(0, 0)
+                    }
                 }
-            }
+                .onGloballyPositioned { coords ->
+                    val measuredW = coords.size.width / currentDensity.density.toDouble()
+                    val measuredH = coords.size.height / currentDensity.density.toDouble()
+                    onTextMeasure?.invoke(BoardSize(measuredW, measuredH))
+                }
     ) {
         Box(
             modifier =
@@ -864,6 +873,9 @@ private fun TodoItemView(
     style: JSONObject,
     designColors: DesignTokens.Colors,
     palette: JourneyPalette,
+    locked: Boolean = false,
+    marqueeActive: Boolean = false,
+    onTodoToggle: ((JSONObject) -> Unit)? = null,
 ) {
     val colorKey = noteColor(style.s("color").ifBlank { "gray" })
     val variant = style.s("variant").ifBlank { "plain" }
@@ -939,33 +951,57 @@ private fun TodoItemView(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     todoItems.forEach { row ->
                         val isDone = row.optBoolean("done", false)
+                        val rowId = row.s("id")
+                        val rowText = row.s("text")
+                        val canToggle = !locked && !marqueeActive && onTodoToggle != null && rowId.isNotEmpty()
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Box(
                                 modifier =
-                                    Modifier.size(18.dp)
+                                    Modifier.size(22.dp)
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(if (isDone) designColors.primary else designColors.surface)
-                                        .border(
-                                            1.5.dp,
-                                            if (isDone) designColors.primary else palette.text.copy(alpha = 0.45f),
-                                            RoundedCornerShape(6.dp),
-                                        ),
+                                        .then(
+                                            if (canToggle) {
+                                                Modifier.clickable {
+                                                    onTodoToggle?.invoke(toggleTodoItem(content, rowId))
+                                                }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .semantics {
+                                            role = Role.Checkbox
+                                            stateDescription = if (isDone) "已完成" else "未完成"
+                                            contentDescription = rowText.ifEmpty { "待办项" }
+                                        },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (isDone) {
-                                    Icon(
-                                        Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        tint = designColors.onPrimary,
-                                        modifier = Modifier.size(12.dp),
-                                    )
+                                Box(
+                                    modifier =
+                                        Modifier.size(18.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (isDone) designColors.primary else designColors.surface)
+                                            .border(
+                                                1.5.dp,
+                                                if (isDone) designColors.primary else palette.text.copy(alpha = 0.45f),
+                                                RoundedCornerShape(6.dp),
+                                            ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isDone) {
+                                        Icon(
+                                            Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            tint = designColors.onPrimary,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
                                 }
                             }
                             Text(
-                                text = row.s("text"),
+                                text = rowText,
                                 color = if (isDone) palette.muted else palette.text,
                                 fontSize = 14.sp,
                                 lineHeight = 19.sp,
