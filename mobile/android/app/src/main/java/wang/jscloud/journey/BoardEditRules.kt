@@ -30,6 +30,7 @@ sealed class BoardCreateSpec {
     data object Todo : BoardCreateSpec()
     data class Section(val color: String = "blue") : BoardCreateSpec()
     data class Emoji(val char: String) : BoardCreateSpec()
+    data class Widget(val contentFields: JSONObject, val size: String = "M") : BoardCreateSpec()
 }
 
 data class BoardSpawnTemplate(
@@ -79,6 +80,18 @@ fun specTemplate(spec: BoardCreateSpec): BoardSpawnTemplate =
                 atBottom = false,
                 autoEdit = false,
             )
+        is BoardCreateSpec.Widget -> {
+            val base = WIDGET_SIZES[spec.size] ?: (352 to 168)
+            val content = obj("type" to "widget").apply { merge(spec.contentFields) }
+            BoardSpawnTemplate(
+                content = content,
+                style = obj("size" to spec.size),
+                w = base.first.toDouble(),
+                h = base.second.toDouble(),
+                atBottom = false,
+                autoEdit = false,
+            )
+        }
     }
 
 /** Port of `getCenterSpawnPoint` in `Board.jsx`. */
@@ -320,13 +333,15 @@ fun buildTransformPatch(
     return patch
 }
 
-/** Dimension pill text while resizing/rotating (`BoardItem.jsx:339-348`). */
+/** Dimension pill text while resizing/rotating/reshaping (`BoardItem.jsx:334-343`). */
 fun transformDimLabel(
     item: JSONObject,
     liveFrame: BoardFrame,
     angleLabel: String? = null,
+    reshapeSize: String? = null,
 ): String {
     if (angleLabel != null) return angleLabel
+    if (reshapeSize != null) return BOARD_WIDGET_SIZE_NAMES[reshapeSize] ?: reshapeSize
     val type = itemContentObj(item).s("type")
     return when (type) {
         "widget" -> {
@@ -442,6 +457,23 @@ fun b3VariantsFor(item: JSONObject?): List<Pair<String, String>>? {
 fun b3LookPopFor(items: List<JSONObject>): String? {
     if (items.isEmpty() || items.all(::itemLocked)) return null
     if (items.size == 1 && b3VariantsFor(items.first()) != null) return "style"
+    if (items.all { itemContentObj(it).s("type") in COLORABLE_TYPES }) return "color"
+    return null
+}
+
+/** All style variants supported through B7 (including `widget` kinds). */
+fun boardVariantsFor(item: JSONObject?): List<Pair<String, String>>? {
+    val content = item?.let(::itemContentObj) ?: return null
+    val type = content.s("type")
+    if (type == "widget") return STYLE_VARIANTS[content.s("kind")]
+    return b3VariantsFor(item)
+}
+
+/** Pop-up mode for 「外观与样式…」 across B3 + B7 widgets (`"style"`, `"color"`, or `null`). */
+fun boardLookPopFor(items: List<JSONObject>): String? {
+    if (items.isEmpty() || items.all(::itemLocked)) return null
+    val one = if (items.size == 1) items.first() else null
+    if (one != null && (boardVariantsFor(one) != null || isMapWidget(one))) return "style"
     if (items.all { itemContentObj(it).s("type") in COLORABLE_TYPES }) return "color"
     return null
 }
@@ -773,7 +805,11 @@ fun recentDeletionTitle(item: JSONObject): String {
     }
 }
 
-fun boardItemAccessibilityLabel(item: JSONObject, selected: Boolean): String {
+fun boardItemAccessibilityLabel(
+    item: JSONObject,
+    selected: Boolean,
+    snapshot: JSONObject? = null,
+): String {
     val content = itemContentObj(item)
     val type = content.s("type")
     val kindLabel =
@@ -797,6 +833,22 @@ fun boardItemAccessibilityLabel(item: JSONObject, selected: Boolean): String {
             "section" -> content.s("title").ifBlank { "未命名分区" }
             "emoji" -> content.s("char").ifEmpty { content.s("emoji") }
             "image" -> content.s("caption").trim().take(30)
+            "widget" ->
+                if (snapshot != null) {
+                    val m = widgetModel(snapshot, item)
+                    when (content.s("kind")) {
+                        "activity" -> m.s("title")
+                        "day", "route" -> m.s("dayLabel")
+                        "place" -> m.s("name")
+                        "places" -> "${m.s("title")} ${m.a("stops").length()} 个地点"
+                        "countdown" -> "${m.s("label")} ${m.opt("number") ?: ""}${m.s("unit")}".trim()
+                        "clock" -> "${m.s("destination")} ${m.s("timeStr")}"
+                        "expense" -> "已支付 ${m.s("formattedTotal")}"
+                        else -> ""
+                    }.take(30)
+                } else {
+                    ""
+                }
             else -> ""
         }
     return buildString {

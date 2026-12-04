@@ -49,12 +49,18 @@ class BoardIntegrationTest {
         return Triple(api, userId, clock.s("leaseId"))
     }
 
-    private fun makeClock(leaseId: String, startNanos: Long) =
-        obj(
+    private val lastElapsedByLease = mutableMapOf<String, Long>()
+
+    private fun makeClock(leaseId: String, startNanos: Long): JSONObject {
+        val prev = lastElapsedByLease[leaseId] ?: -1L
+        val elapsed = maxOf(prev + 1L, ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(0L))
+        lastElapsedByLease[leaseId] = elapsed
+        return obj(
             "leaseId" to leaseId,
-            "elapsedMs" to ((System.nanoTime() - startNanos) / 1_000_000L).coerceAtLeast(0L),
+            "elapsedMs" to elapsed,
             "uncertaintyMs" to 100,
         )
+    }
 
     @Test
     fun realBackendBoardSyncAndInteropRoundTrip() {

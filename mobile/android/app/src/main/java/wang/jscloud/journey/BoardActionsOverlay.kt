@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.outlined.ViewStream
@@ -86,8 +87,11 @@ fun BoardActionsOverlay(
     activePop: String?,
     onTogglePop: (String?) -> Unit,
     onEdit: (JSONObject) -> Unit,
+    onOpenTarget: (JSONObject) -> Unit = {},
+    onSchedulePlace: (JSONObject) -> Unit = {},
     onColor: (String) -> Unit,
     onStyleVariant: (String) -> Unit,
+    onMapStyle: (String) -> Unit = {},
     onAlign: (String) -> Unit,
     onWrapSection: () -> Unit,
     onFront: () -> Unit,
@@ -103,15 +107,20 @@ fun BoardActionsOverlay(
     val density = LocalDensity.current.density
     val multi = items.size > 1
     val one = if (multi) null else items.first()
-    val oneType = one?.let { itemContentObj(it).s("type") }.orEmpty()
+    val oneContent = one?.let(::itemContentObj)
+    val oneType = oneContent?.s("type").orEmpty()
+    val oneKind = oneContent?.s("kind").orEmpty()
     val locked = items.all(::itemLocked)
     val unlockedCount = items.count { !itemLocked(it) }
     val colorable = !locked && items.all { itemContentObj(it).s("type") in COLORABLE_TYPES }
     val currentColor = if (colorable) noteColor(itemStyleObj(items.first()).s("color").ifBlank { "yellow" }) else null
-    val variants = if (one != null && !locked) b3VariantsFor(one) else null
+    val variants = if (one != null && !locked) boardVariantsFor(one) else null
+    val mapLooks = if (one != null && !locked && isMapWidget(one)) MAP_STYLES else null
+    val canSchedulePlace = one != null && !locked && oneType == "widget" && oneKind == "place" && one.s("linkedActivityId").isEmpty()
+    val openLabel = if (one != null && oneType == "widget") WIDGET_OPEN_LABELS[oneKind] else null
     val canEdit = one != null && !locked && oneType in setOf("note", "text", "todo", "section")
     val canWrapSection = multi && !locked && items.none { itemContentObj(it).s("type") == "section" }
-    val showBar = multi || locked || canEdit || colorable || variants != null
+    val showBar = multi || locked || canSchedulePlace || openLabel != null || canEdit || colorable || variants != null || mapLooks != null
 
     val tl = toScreen(BoardPoint(selectionBoundsWorld.x, selectionBoundsWorld.y), view)
     val br = toScreen(BoardPoint(selectionBoundsWorld.x + selectionBoundsWorld.w, selectionBoundsWorld.y + selectionBoundsWorld.h), view)
@@ -220,6 +229,10 @@ fun BoardActionsOverlay(
                         }
                         "style" -> {
                             val currentVar = one?.let { itemStyleObj(it).s("variant").ifBlank { "plain" } } ?: "plain"
+                            val currentMapLook = one?.let { itemStyleObj(it).s("mapStyle").ifBlank { "standard" } } ?: "standard"
+                            if (mapLooks != null) {
+                                Text("卡片", color = palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
                             variants?.forEach { (varId, varName) ->
                                 val selected = currentVar == varId
                                 Surface(
@@ -241,6 +254,33 @@ fun BoardActionsOverlay(
                                         fontWeight = FontWeight.Medium,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     )
+                                }
+                            }
+                            if (mapLooks != null) {
+                                VerticalDivider(modifier = Modifier.height(20.dp), color = palette.border)
+                                Text("地图", color = palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                mapLooks.forEach { (lookId, lookName) ->
+                                    val selected = currentMapLook == lookId
+                                    Surface(
+                                        modifier =
+                                            Modifier.clip(RoundedCornerShape(999.dp))
+                                                .clickable { onMapStyle(lookId) }
+                                                .semantics {
+                                                    testTag = "board-map-style-$lookId"
+                                                    contentDescription = "地图：$lookName"
+                                                },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) palette.selected else palette.page,
+                                        border = BorderStroke(1.dp, if (selected) palette.primary else palette.border),
+                                    ) {
+                                        Text(
+                                            text = lookName,
+                                            color = if (selected) palette.primary else palette.text,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -302,6 +342,39 @@ fun BoardActionsOverlay(
                             modifier = Modifier.padding(horizontal = 8.dp),
                         )
                     }
+                    val hasDoing = canSchedulePlace || openLabel != null || canEdit
+                    val hasLooks = colorable || variants != null || mapLooks != null || (multi && unlockedCount >= 2)
+                    if (canSchedulePlace && one != null) {
+                        Surface(
+                            modifier =
+                                Modifier.padding(horizontal = 2.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { onSchedulePlace(one) }
+                                    .semantics {
+                                        testTag = "board-action-schedule-place"
+                                        contentDescription = "加入行程"
+                                    },
+                            shape = RoundedCornerShape(999.dp),
+                            color = palette.primary,
+                        ) {
+                            Text(
+                                text = "加入行程",
+                                color = palette.onPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    if (openLabel != null && one != null) {
+                        IconButton(
+                            onClick = { onOpenTarget(one) },
+                            modifier = Modifier.size(36.dp).semantics { testTag = "board-action-open" },
+                        ) {
+                            Icon(Icons.Outlined.OpenInNew, contentDescription = openLabel, tint = palette.text, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     if (canEdit && one != null) {
                         val editLabel =
                             when (oneType) {
@@ -316,7 +389,7 @@ fun BoardActionsOverlay(
                             Icon(Icons.Outlined.Edit, contentDescription = editLabel, tint = palette.text, modifier = Modifier.size(18.dp))
                         }
                     }
-                    if (canEdit && (colorable || variants != null)) {
+                    if (hasDoing && hasLooks) {
                         VerticalDivider(modifier = Modifier.height(20.dp), color = palette.border)
                     }
                     if (colorable && currentColor != null) {
@@ -336,7 +409,7 @@ fun BoardActionsOverlay(
                             )
                         }
                     }
-                    if (variants != null) {
+                    if (variants != null || mapLooks != null) {
                         IconButton(
                             onClick = { onTogglePop(if (activePop == "style") null else "style") },
                             modifier = Modifier.size(36.dp).semantics { testTag = "board-action-style" },

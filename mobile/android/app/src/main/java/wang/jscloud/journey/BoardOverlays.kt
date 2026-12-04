@@ -36,7 +36,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -323,9 +323,11 @@ fun BoardOverlays(
                     }
                 }
 
-                // Side handles for note / text / todo / section
-                val sides = B3_SIDE_HANDLES[singleType].orEmpty()
-                for (side in sides) {
+                // Side handles for note / text / todo / section, or form-reshape edge handles for widgets
+                val edges =
+                    if (singleType == "widget") widgetEdgeHandles(single)
+                    else B3_SIDE_HANDLES[singleType].orEmpty()
+                for (side in edges) {
                     val sideWorld =
                         when (side) {
                             "n" -> BoardPoint((cornersWorld[0].x + cornersWorld[1].x) / 2.0, (cornersWorld[0].y + cornersWorld[1].y) / 2.0)
@@ -335,13 +337,16 @@ fun BoardOverlays(
                         }
                     val sp = toScreen(sideWorld, view)
                     val horizontal = side == "n" || side == "s"
+                    val isWidgetEdge = singleType == "widget"
                     HandleTarget(
                         centerScreenDp = sp,
                         density = density,
-                        tag = "board-handle-side-$side",
-                        description = "调尺寸手柄 $side",
+                        tag = if (isWidgetEdge) "board-handle-edge-$side" else "board-handle-side-$side",
+                        description = if (isWidgetEdge) "切换小组件规格手柄 $side" else "调尺寸手柄 $side",
                         stageCoordsProvider = { latestStageCoordsProvider() },
-                        onDragStart = { onSingleHandleDragStart(singleId, "side-$side") },
+                        onDragStart = {
+                            onSingleHandleDragStart(singleId, if (isWidgetEdge) "edge-$side" else "side-$side")
+                        },
                         onDragMove = { pt -> latestOnHandleDragMove(toWorld(pt, latestView)) },
                         onDragEnd = { latestOnHandleDragEnd() },
                         onDragCancel = { latestOnHandleDragCancel() },
@@ -544,7 +549,7 @@ private fun HandleTarget(
                     )
                 }
                 .size(44.dp)
-                .onGloballyPositioned { handleCoords = it }
+                .onPlaced { handleCoords = it }
                 .pointerInput(tag, density) {
                     detectDragGestures(
                         onDragStart = { offset ->

@@ -638,6 +638,54 @@ function boardGeometryFixture() {
   b.call('itemRotation', { frame: {} });
   b.call('itemRotation', {});
 
+  // Widget sky, sketch & Web Mercator helpers needed by B7.
+  const routeBox = { x: 182, y: 26, w: 146, h: 116 };
+  const routeStops = [
+    [120.1452, 30.2551],
+    [120.1446, 30.2532],
+    [120.1517, 30.2615],
+  ];
+  b.call('project', [], routeBox);
+  b.call('project', [[120.1517, 30.2615]], routeBox);
+  b.call('project', routeStops.slice(0, 2), routeBox);
+  b.call('project', routeStops, routeBox);
+  b.call('project', [[120.15, 30.25], [120.15, 30.25]], routeBox);
+
+  for (const act of [
+    null,
+    {},
+    { time: { mode: 'precise', start: '09:00' } },
+    { time: { mode: 'precise', start: '19:30' } },
+    { time: { mode: 'flexible', period: 'morning' } },
+    { time: { mode: 'flexible', period: 'afternoon' } },
+    { time: { mode: 'flexible', period: 'evening' } },
+    { time: { mode: 'flexible', period: '上午' } },
+    { time: { mode: 'flexible', period: 'anytime' } },
+  ])
+    b.call('hourOf', act);
+
+  for (const h of [null, undefined, 0, 4.9, 5, 7.5, 9.5, 12, 15, 18, 20, 22]) b.call('sky', h);
+
+  b.call('mapSvg', 'fav-1', 168, 168);
+  b.call('mapSvg', 'route-day-1', 352, 168);
+  b.call('mapSvg', 'places-circle-coral', 352, 200);
+
+  b.call('geoFit', [], routeBox, 352, 168);
+  const placeView = b.call('geoFit', [[120.1601, 30.2575]], { x: 84, y: 67, w: 0, h: 0 }, 168, 168, {
+    singleZoom: 16,
+  });
+  b.call('geoFit', [[120.1601, 30.2575]], { x: 84, y: 67, w: 0, h: 0 }, 168, 168);
+  const routeView = b.call('geoFit', routeStops, routeBox, 352, 168);
+  b.call('geoFit', [[116.397, 39.908], [139.767, 35.681]], { x: 26, y: 40, w: 300, h: 140 }, 352, 200);
+  b.call('geoFit', [[120.15, 30.25], [120.15, 30.25]], routeBox, 352, 168);
+
+  b.call('geoProject', [[120.1601, 30.2575]], placeView, 168, 168);
+  b.call('geoProject', routeStops, routeView, 352, 168);
+
+  b.call('geoTiles', placeView, 168, 168);
+  b.call('geoTiles', routeView, 352, 168);
+  b.call('geoTiles', { lng: 120.15, lat: 30.26, zoom: 18 }, 168, 168, { maxZoom: 18 });
+
   return {
     ...header(
       [

@@ -110,6 +110,9 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     var page by mutableStateOf("行程")
     var highlightedActivity by mutableStateOf<String?>(null)
     var selectedDay by mutableStateOf<String?>(null)
+    var focusedFavoriteId by mutableStateOf<String?>(null)
+    var staticMapAvailable by mutableStateOf(false)
+        private set
     var pending by mutableStateOf<List<JSONObject>>(emptyList())
         private set
 
@@ -233,7 +236,15 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString("lastUser", user!!.s("id")).commit()
     }
 
+    private suspend fun refreshConfig() {
+        runCatching {
+            val cfg = api.request("/api/config")
+            staticMapAvailable = cfg.optBoolean("staticMap", false)
+        }
+    }
+
     private suspend fun restore() {
+        refreshConfig()
         try {
             installSession(api.request("/api/session"))
             refreshTrips()
@@ -292,6 +303,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         installSession(
             api.request(if (register) "/api/auth/register" else "/api/auth/login", "POST", body)
         )
+        refreshConfig()
         persist()
         refreshTrips()
         acquireClock()

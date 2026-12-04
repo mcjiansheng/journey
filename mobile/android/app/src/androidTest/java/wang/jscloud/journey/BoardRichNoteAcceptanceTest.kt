@@ -209,6 +209,7 @@ class BoardRichNoteAcceptanceTest {
             val a2w1Text = a2w1Cmd.getJSONObject("data").getString("text")
             compose.onNodeWithTag("board-tool-sticker").performClick()
             waitTag("board-sticker-sheet")
+            compose.onNodeWithTag("board-panel-tab-note").performClick()
             compose.onNodeWithTag("board-add-note-yellow").performClick()
             waitTag("board-edit-note-dialog")
             compose.onNodeWithTag("board-fmt-bold").performClick()
@@ -355,6 +356,7 @@ class BoardRichNoteAcceptanceTest {
         // 1. Create a note via sticker panel (no drag)
         compose.onNodeWithContentDescription("贴纸").performClick()
         waitTag("board-sticker-sheet")
+        compose.onNodeWithTag("board-panel-tab-note").performClick()
         compose.onNodeWithContentDescription("添加暖黄便签").performClick()
         waitTag("board-edit-note-dialog")
 

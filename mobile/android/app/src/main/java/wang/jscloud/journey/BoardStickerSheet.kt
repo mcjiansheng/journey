@@ -51,10 +51,13 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardStickerSheet(
+    snapshot: JSONObject? = null,
+    store: JourneyStore? = null,
     recentEmoji: List<String>,
     onSelectSpec: (BoardCreateSpec) -> Unit,
     onDismiss: () -> Unit,
@@ -63,7 +66,7 @@ fun BoardStickerSheet(
 ) {
     val context = LocalContext.current
     val catalog = remember(context) { loadEmojiCatalog(context) }
-    var tab by remember { mutableStateOf("note") }
+    var tab by remember { mutableStateOf("widget") }
     var query by remember { mutableStateOf("") }
     var activeGroup by remember(recentEmoji.isNotEmpty()) {
         mutableStateOf(if (recentEmoji.isNotEmpty()) "recent" else catalog.groups.firstOrNull()?.id ?: "smileys")
@@ -86,18 +89,24 @@ fun BoardStickerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("贴纸与便签", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.text)
+                Text("贴纸与小组件", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.text)
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = palette.muted)
                 }
             }
 
             TabRow(
-                selectedTabIndex = if (tab == "note") 0 else 1,
+                selectedTabIndex = when (tab) { "widget" -> 0; "note" -> 1; else -> 2 },
                 containerColor = palette.page,
                 contentColor = palette.primary,
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)),
             ) {
+                Tab(
+                    selected = tab == "widget",
+                    onClick = { tab = "widget" },
+                    text = { Text("小组件") },
+                    modifier = Modifier.semantics { testTag = "board-panel-tab-widget" },
+                )
                 Tab(
                     selected = tab == "note",
                     onClick = { tab = "note" },
@@ -112,7 +121,19 @@ fun BoardStickerSheet(
                 )
             }
 
-            if (tab == "note") {
+            if (tab == "widget" && store != null) {
+                BoardWidgetLibraryTab(
+                    snapshot = snapshot,
+                    store = store,
+                    onSelectSpec = { spec ->
+                        onSelectSpec(spec)
+                        onDismiss()
+                    },
+                    designColors = designColors,
+                    palette = palette,
+                    dark = palette.dark,
+                )
+            } else if (tab == "note") {
                 Text("彩色便签", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.muted)
                 Row(
                     modifier = Modifier.fillMaxWidth(),

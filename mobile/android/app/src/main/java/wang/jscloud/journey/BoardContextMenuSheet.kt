@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.HorizontalDivider
@@ -64,6 +65,7 @@ fun BoardContextMenuSheet(
     onSelectAll: () -> Unit,
     onFitContent: () -> Unit,
     onEdit: (JSONObject) -> Unit,
+    onOpenTarget: (JSONObject) -> Unit = {},
     onOpenLookPop: (String) -> Unit,
     onDuplicate: () -> Unit,
     onFront: () -> Unit,
@@ -110,14 +112,22 @@ fun BoardContextMenuSheet(
                     }
                 } else {
                     val one = if (selectedItems.size == 1) selectedItems.first() else null
-                    val oneType = one?.let { itemContentObj(it).s("type") }.orEmpty()
+                    val oneContent = one?.let(::itemContentObj)
+                    val oneType = oneContent?.s("type").orEmpty()
+                    val oneKind = oneContent?.s("kind").orEmpty()
                     val locked = selectedItems.isNotEmpty() && selectedItems.all(::itemLocked)
-                    val lookPop = b3LookPopFor(selectedItems)
+                    val lookPop = boardLookPopFor(selectedItems)
 
                     if (one != null && oneType in setOf("note", "text", "todo", "section") && !locked) {
                         ContextMenuRow("编辑", Icons.Outlined.Edit, palette.text) {
                             onDismiss()
                             onEdit(one)
+                        }
+                    }
+                    if (one != null && oneType == "widget" && oneKind !in setOf("clock", "countdown") && oneKind in WIDGET_OPEN_LABELS) {
+                        ContextMenuRow("打开", Icons.Outlined.OpenInNew, palette.text) {
+                            onDismiss()
+                            onOpenTarget(one)
                         }
                     }
                     if (lookPop != null) {

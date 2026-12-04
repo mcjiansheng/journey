@@ -14,7 +14,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -128,6 +127,7 @@ private fun stampShape(notchRadiusPx: Float, stepPx: Float): Shape =
 fun BoardItemView(
     item: JSONObject,
     store: JourneyStore,
+    snapshot: JSONObject? = store.snapshot,
     tripId: String,
     zoom: Float,
     designColors: DesignTokens.Colors,
@@ -153,7 +153,9 @@ fun BoardItemView(
     val rotation = itemRotation(item).toFloat()
     val locked = itemLocked(item)
     val palette = LocalJourneyPalette.current
-    val a11yLabel = remember(item.toString(), selected) { boardItemAccessibilityLabel(item, selected) }
+    val a11yLabel = remember(item.toString(), selected, snapshot?.optLong("cursor")) {
+        boardItemAccessibilityLabel(item, selected, snapshot)
+    }
 
     val sizeModifier =
         if (renderKind == BoardItemRenderKind.TEXT) {
@@ -245,7 +247,15 @@ fun BoardItemView(
                 )
             BoardItemRenderKind.SECTION -> SectionItemView(f, zoom, content, style, designColors, palette)
             BoardItemRenderKind.STROKE -> StrokeItemView(content, style, designColors, palette.dark)
-            BoardItemRenderKind.WIDGET -> WidgetPlaceholderView(f, content, style, designColors, palette)
+            BoardItemRenderKind.WIDGET ->
+                BoardWidgetView(
+                    item = item,
+                    snapshot = snapshot,
+                    store = store,
+                    designColors = designColors,
+                    palette = palette,
+                    dark = palette.dark,
+                )
             BoardItemRenderKind.UNKNOWN -> UnknownItemPlaceholderView(content, designColors, palette)
             BoardItemRenderKind.SKIP -> Unit
         }
@@ -1178,95 +1188,6 @@ private fun StrokeItemView(
                 ),
             blendMode = blendMode,
         )
-    }
-}
-
-@Composable
-private fun WidgetPlaceholderView(
-    f: BoardRect,
-    content: JSONObject,
-    style: JSONObject,
-    designColors: DesignTokens.Colors,
-    palette: JourneyPalette,
-) {
-    val kind = content.s("kind")
-    val sizeCode = widgetSize(obj("content" to content, "style" to style))
-    val label = widgetDisplayLabel(kind)
-    val variant = style.s("variant")
-    val base = WIDGET_SIZES[sizeCode] ?: (168 to 168)
-
-    Box(Modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            val radius = 30.dp.toPx()
-            drawRoundRect(
-                color = designColors.surface.copy(alpha = 0.92f),
-                cornerRadius = CornerRadius(radius, radius),
-            )
-            drawRoundRect(
-                color = palette.border,
-                cornerRadius = CornerRadius(radius, radius),
-                style =
-                    Stroke(
-                        width = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f)),
-                    ),
-            )
-        }
-
-        Column(
-            modifier = Modifier.fillMaxSize().padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = palette.selected,
-                ) {
-                    Text(
-                        text = label,
-                        color = palette.primary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
-                Icon(
-                    Icons.Outlined.Widgets,
-                    contentDescription = null,
-                    tint = palette.muted,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = if (kind.isEmpty() || kind !in WIDGET_KINDS) "未知小组件" else "$label 小组件",
-                    color = palette.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text =
-                        buildString {
-                            append("规格 ").append(sizeCode)
-                            append(" · ").append(base.first).append("×").append(base.second)
-                            if (variant.isNotEmpty() && variant != "plain") {
-                                append(" · ").append(variant)
-                            }
-                        },
-                    color = palette.muted,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
     }
 }
 

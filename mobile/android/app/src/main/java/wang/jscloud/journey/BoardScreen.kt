@@ -99,6 +99,16 @@ private sealed class HandleGesture {
         val frame0: BoardFrame,
     ) : HandleGesture()
 
+    data class WidgetReshape(
+        val item: JSONObject,
+        val edge: String,
+        val axis: String,
+        val kind: String,
+        var sizeCode: String,
+        val wk: Double,
+        val frame0: BoardFrame,
+    ) : HandleGesture()
+
     data class SingleRotate(
         val item: JSONObject,
         val frame0: BoardFrame,
@@ -157,6 +167,7 @@ fun BoardScreen(store: JourneyStore) {
     var recentEmoji by remember(context) { mutableStateOf(BoardLocalPrefs.loadRecentEmoji(context)) }
 
     var liveFrames by remember(tripId, boardId) { mutableStateOf<Map<String, BoardFrame>>(emptyMap()) }
+    var liveSizes by remember(tripId, boardId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var liveGuides by remember(tripId, boardId) { mutableStateOf<List<SnapGuide>>(emptyList()) }
     var liveAngleLabel by remember(tripId, boardId) { mutableStateOf<String?>(null) }
     var liveGroupAngleLabel by remember(tripId, boardId) { mutableStateOf<String?>(null) }
@@ -166,6 +177,7 @@ fun BoardScreen(store: JourneyStore) {
     var measuredTextSizes by remember(tripId, boardId) { mutableStateOf<Map<String, BoardSize>>(emptyMap()) }
     var toast by remember(tripId, boardId) { mutableStateOf<BoardToastBanner?>(null) }
     var toastSeq by remember { mutableLongStateOf(0L) }
+    var schedulePlaceDialogItem by remember(tripId, boardId) { mutableStateOf<JSONObject?>(null) }
 
     var lastTapItemId by remember(tripId, boardId) { mutableStateOf<String?>(null) }
     var lastTapAtMs by remember(tripId, boardId) { mutableLongStateOf(0L) }
@@ -210,6 +222,9 @@ fun BoardScreen(store: JourneyStore) {
     val allActiveItems = store.boardSync.activeItems
     val loading = store.boardSync.loading
     val itemsById = remember(store.boardSync.items) { store.boardSync.items.associateBy { it.s("id") } }
+    val latestActiveItems by rememberUpdatedState(allActiveItems)
+    val latestItemsById by rememberUpdatedState(itemsById)
+    val latestMeasuredTextSizes by rememberUpdatedState(measuredTextSizes)
 
     // Prune stale selection IDs if items were deleted remotely
     LaunchedEffect(allActiveItems) {
@@ -250,8 +265,9 @@ fun BoardScreen(store: JourneyStore) {
     fun applyPatches(changes: List<Pair<String, JSONObject>>, record: Boolean = true) {
         if (changes.isEmpty()) return
         val historyEntries = mutableListOf<BoardPatchHistoryChange>()
+        val curById = latestItemsById
         for ((id, patch) in changes) {
-            val target = itemsById[id]
+            val target = curById[id]
             if (record && target != null) {
                 historyEntries.add(recordPatchBefore(target, patch))
             }
@@ -362,10 +378,74 @@ fun BoardScreen(store: JourneyStore) {
         runHistory(entry, undoDirection = false)
     }
 
+    fun openWidgetTarget(item: JSONObject) {
+        val content = itemContentObj(item)
+        val kind = content.s("kind")
+        menuJob?.cancel()
+        actionsOpen = false
+        actionsPop = null
+        when (kind) {
+            "activity" -> {
+                val actId = content.s("activityId")
+                val act = store.objects("activity").find { it.s("id") == actId && it.s("state") == "active" }
+                if (act != null) {
+                    val dId = act.o("payload").s("dayId")
+                    if (dId.isNotEmpty()) store.selectedDay = dId
+                    store.highlightedActivity = actId
+                }
+                store.page = "行程"
+            }
+            "day", "route" -> {
+                val dayId = content.s("dayId")
+                val day = store.objects("day").find { it.s("id") == dayId && it.s("state") == "active" }
+                if (day != null) store.selectedDay = dayId
+                store.page = "行程"
+            }
+            "place" -> {
+                val favId = content.s("favoriteId")
+                if (favId.isNotEmpty()) store.focusedFavoriteId = favId
+                store.page = "地图"
+            }
+            "places" -> {
+                store.page = "地图"
+            }
+            "expense" -> {
+                store.page = "费用"
+            }
+        }
+    }
+
+    fun schedulePlaceToDay(item: JSONObject, dayId: String) {
+        val snap = store.snapshot ?: return
+        val actId = java.util.UUID.randomUUID().toString()
+        val patch = buildPlaceScheduleActivityPatch(snap, item, dayId)
+        val itemId = item.s("id")
+        schedulePlaceDialogItem = null
+        actionsOpen = false
+        actionsPop = null
+        store.launch {
+            try {
+                store.mutate("create", objectId = actId, objectType = "activity", patch = patch)
+            } catch (err: Exception) {
+                showToast(err.message ?: "加入行程失败，请稍后重试")
+                return@launch
+            }
+            try {
+                store.boardSync.patchBoardItem(itemId, obj("linkedActivityId" to actId))
+            } catch (err: Exception) {
+                showToast(err.message ?: "已加入行程，但关联状态更新失败")
+            }
+        }
+    }
+
     fun openEditor(item: JSONObject) {
-        if (itemLocked(item)) return
         val content = itemContentObj(item)
         val type = content.s("type")
+        if (type == "widget") {
+            if (!itemLocked(item)) openWidgetTarget(item)
+            return
+        }
+        if (itemLocked(item)) return
         if (type in setOf("note", "text", "todo", "section")) {
             menuJob?.cancel()
             actionsOpen = false
@@ -500,8 +580,8 @@ fun BoardScreen(store: JourneyStore) {
 
     val sortedRenderItems = remember(store.boardSync.items) { renderableBoardItems(store.boardSync.items) }
     val displayItems =
-        remember(sortedRenderItems, liveFrames, handleGesture) {
-            if (liveFrames.isEmpty()) {
+        remember(sortedRenderItems, liveFrames, liveSizes, handleGesture) {
+            if (liveFrames.isEmpty() && liveSizes.isEmpty()) {
                 sortedRenderItems
             } else {
                 val sideResizingTextId =
@@ -509,19 +589,26 @@ fun BoardScreen(store: JourneyStore) {
                         if (itemContentObj(g.item).s("type") == "text") g.item.s("id") else null
                     }
                 sortedRenderItems.map { it ->
-                    val lf = liveFrames[it.s("id")] ?: return@map it
+                    val id = it.s("id")
+                    val lf = liveFrames[id]
+                    val ls = liveSizes[id]
+                    if (lf == null && ls == null) return@map it
                     val oldFrame = itemBoardFrame(it)
                     val content = itemContentObj(it)
                     val isResizedStroke =
-                        content.s("type") == "stroke" &&
+                        lf != null &&
+                            content.s("type") == "stroke" &&
                             itemFrameObj(it) != null &&
                             (lf.w != oldFrame.w || lf.h != oldFrame.h)
                     it.copyJson().apply {
-                        put("frame", lf.toJson())
-                        if (it.s("id") == sideResizingTextId) {
-                            put("style", itemStyleObj(it).copyJson().apply { put("autoWidth", false) })
+                        if (lf != null) put("frame", lf.toJson())
+                        if (id == sideResizingTextId || ls != null) {
+                            val nextStyle = itemStyleObj(it).copyJson()
+                            if (id == sideResizingTextId) nextStyle.put("autoWidth", false)
+                            if (ls != null) nextStyle.put("size", ls)
+                            put("style", nextStyle)
                         }
-                        if (isResizedStroke) {
+                        if (isResizedStroke && lf != null) {
                             val pts = content.optJSONArray("points")
                             if (pts != null) {
                                 put("content", content.copyJson().apply {
@@ -561,12 +648,13 @@ fun BoardScreen(store: JourneyStore) {
     val selectionBounds = remember(selectedFrames) { groupBounds(selectedFrames) }
 
     val dimLabel =
-        remember(selectedItems, liveFrames, liveAngleLabel, gestureActive) {
+        remember(selectedItems, liveFrames, liveSizes, liveAngleLabel, gestureActive) {
             if (!gestureActive || selectedItems.size != 1) null
             else {
                 val one = selectedItems.first()
-                val lf = liveFrames[one.s("id")] ?: itemBoardFrameWithRotation(one)
-                transformDimLabel(one, lf, liveAngleLabel)
+                val id = one.s("id")
+                val lf = liveFrames[id] ?: itemBoardFrameWithRotation(one)
+                transformDimLabel(one, lf, liveAngleLabel, reshapeSize = liveSizes[id])
             }
         }
 
@@ -590,12 +678,9 @@ fun BoardScreen(store: JourneyStore) {
     }
 
     // Updated states for pointer gestures
-    val latestActiveItems by rememberUpdatedState(allActiveItems)
-    val latestItemsById by rememberUpdatedState(itemsById)
     val latestVisibleItems by rememberUpdatedState(visibleItems)
     val latestSelectedIds by rememberUpdatedState(selectedIds)
     val latestSnapOn by rememberUpdatedState(snapOn)
-    val latestMeasuredTextSizes by rememberUpdatedState(measuredTextSizes)
     val latestStageSize by rememberUpdatedState(stageSize)
     val latestTool by rememberUpdatedState(tool)
     val latestApplyPatches by rememberUpdatedState(::applyPatches)
@@ -603,7 +688,7 @@ fun BoardScreen(store: JourneyStore) {
     val latestCreateTextAt by rememberUpdatedState(::createTextAt)
 
     fun startSingleHandleGesture(itemId: String, anchor: String) {
-        val it = itemsById[itemId] ?: return
+        val it = latestItemsById[itemId] ?: return
         if (itemLocked(it)) return
         menuJob?.cancel()
         gestureActive = true
@@ -623,6 +708,18 @@ fun BoardScreen(store: JourneyStore) {
                         side = anchor.removePrefix("side-"),
                         frame0 = f0,
                     )
+                anchor.startsWith("edge-") -> {
+                    val edge = anchor.removePrefix("edge-")
+                    HandleGesture.WidgetReshape(
+                        item = it,
+                        edge = edge,
+                        axis = if (edge == "s") "y" else "x",
+                        kind = itemContentObj(it).s("kind"),
+                        sizeCode = widgetSize(it),
+                        wk = widgetScale(it),
+                        frame0 = f0,
+                    )
+                }
                 else ->
                     HandleGesture.SingleResize(
                         item = it,
@@ -680,6 +777,33 @@ fun BoardScreen(store: JourneyStore) {
                 liveFrames = mapOf(g.item.s("id") to next)
                 liveAngleLabel = null
             }
+            is HandleGesture.WidgetReshape -> {
+                val cur = toLocal(worldPt, g.frame0)
+                val f0 = g.frame0
+                val liveW =
+                    when (g.edge) {
+                        "e" -> max(40.0, cur.x - f0.x)
+                        "w" -> max(40.0, f0.x + f0.w - cur.x)
+                        else -> f0.w
+                    }
+                val liveH =
+                    if (g.edge == "s") max(40.0, cur.y - f0.y)
+                    else f0.h
+                val nextSize = pickWidgetSize(g.kind, liveW, liveH, g.sizeCode, g.axis)
+                g.sizeCode = nextSize
+                val base = WIDGET_SIZES[nextSize] ?: (168 to 168)
+                val w = boardJsRound(base.first * g.wk)
+                val h = boardJsRound(base.second * g.wk)
+                val nextFrame =
+                    keepAnchor(
+                        f0,
+                        f0.copy(w = w, h = h, x = if (g.edge == "w") f0.x + f0.w - w else f0.x),
+                        g.edge,
+                    )
+                liveFrames = mapOf(g.item.s("id") to nextFrame)
+                liveSizes = mapOf(g.item.s("id") to nextSize)
+                liveAngleLabel = null
+            }
             is HandleGesture.SingleRotate -> {
                 val curAngle = handleAngle(g.center, worldPt)
                 val startA = g.startAngle ?: curAngle.also { g.startAngle = it }
@@ -706,17 +830,27 @@ fun BoardScreen(store: JourneyStore) {
         val g = handleGesture
         handleGesture = null
         val pending = liveFrames
+        val curById = latestItemsById
         if (g != null && pending.isNotEmpty()) {
             val changes =
                 pending.entries.mapNotNull { (id, newFrame) ->
-                    val it = itemsById[id] ?: return@mapNotNull null
+                    val it = curById[id] ?: return@mapNotNull null
                     val isTextSide = g is HandleGesture.SingleSide && itemContentObj(it).s("type") == "text"
                     val measuredH = latestMeasuredTextSizes[id]?.h
-                    id to buildTransformPatch(it, newFrame, isTextSideResize = isTextSide, measuredTextH = measuredH)
+                    val patch = buildTransformPatch(it, newFrame, isTextSideResize = isTextSide, measuredTextH = measuredH)
+                    if (g is HandleGesture.WidgetReshape) {
+                        val nextStyle =
+                            (patch.optJSONObject("style") ?: itemStyleObj(it).copyJson()).apply {
+                                put("size", g.sizeCode)
+                            }
+                        patch.put("style", nextStyle)
+                    }
+                    id to patch
                 }
-            applyPatches(changes)
+            latestApplyPatches(changes, true)
         }
         liveFrames = emptyMap()
+        liveSizes = emptyMap()
         liveAngleLabel = null
         liveGroupAngleLabel = null
         gestureActive = false
@@ -725,6 +859,7 @@ fun BoardScreen(store: JourneyStore) {
     fun cancelHandleGesture() {
         handleGesture = null
         liveFrames = emptyMap()
+        liveSizes = emptyMap()
         liveAngleLabel = null
         liveGroupAngleLabel = null
         gestureActive = false
@@ -732,13 +867,41 @@ fun BoardScreen(store: JourneyStore) {
 
     fun buildA11yActions(item: JSONObject): List<CustomAccessibilityAction> {
         val id = item.s("id")
-        val type = itemContentObj(item).s("type")
+        val content = itemContentObj(item)
+        val type = content.s("type")
+        val kind = content.s("kind")
         val locked = itemLocked(item)
         fun cur() = latestItemsById[id] ?: item
         val actions = mutableListOf<CustomAccessibilityAction>()
+        if (type == "widget" && kind in WIDGET_OPEN_LABELS) {
+            actions.add(CustomAccessibilityAction("打开") { openWidgetTarget(cur()); true })
+        }
         if (!locked) {
             if (type in setOf("note", "text", "todo", "section")) {
                 actions.add(CustomAccessibilityAction("编辑") { openEditor(cur()); true })
+            }
+            if (type == "widget" && kind == "place" && cur().s("linkedActivityId").isEmpty()) {
+                actions.add(CustomAccessibilityAction("加入行程") { schedulePlaceDialogItem = cur(); true })
+            }
+            if (type == "widget") {
+                val curSize = widgetSize(cur())
+                val allowed = WIDGET_KINDS[kind] ?: emptyList()
+                for (targetSize in allowed) {
+                    if (targetSize == curSize) continue
+                    val sizeName = BOARD_WIDGET_SIZE_NAMES[targetSize] ?: targetSize
+                    actions.add(
+                        CustomAccessibilityAction("切换为${sizeName}号") {
+                            val latest = cur()
+                            val f0 = itemBoardFrameWithRotation(latest)
+                            val wk = widgetScale(latest)
+                            val base = WIDGET_SIZES[targetSize] ?: (168 to 168)
+                            val nextFrame = f0.copy(w = boardJsRound(base.first * wk), h = boardJsRound(base.second * wk))
+                            val nextStyle = itemStyleObj(latest).copyJson().apply { put("size", targetSize) }
+                            applyPatches(listOf(id to obj("frame" to nextFrame.toJson(), "style" to nextStyle)))
+                            true
+                        }
+                    )
+                }
             }
             actions.add(CustomAccessibilityAction("向上移动") { applyPatches(nudgeChanges(listOf(cur()), 0.0, -10.0)); true })
             actions.add(CustomAccessibilityAction("向下移动") { applyPatches(nudgeChanges(listOf(cur()), 0.0, 10.0)); true })
@@ -1098,7 +1261,10 @@ fun BoardScreen(store: JourneyStore) {
                 modifier = Modifier.fillMaxSize(),
             )
 
-            CompositionLocalProvider(LocalDensity provides remember(density) { boardWorldDensity(density) }) {
+            CompositionLocalProvider(
+                LocalDensity provides remember(density) { boardWorldDensity(density) },
+                LocalBoardMapDetail provides (view.k >= 0.4),
+            ) {
                 Box(
                     modifier =
                         Modifier.fillMaxSize()
@@ -1119,6 +1285,7 @@ fun BoardScreen(store: JourneyStore) {
                                         BoardItemView(
                                             item = item,
                                             store = store,
+                                            snapshot = store.snapshot,
                                             tripId = tripId,
                                             zoom = view.k.toFloat(),
                                             designColors = designColors,
@@ -1195,11 +1362,11 @@ fun BoardScreen(store: JourneyStore) {
             designColors = designColors,
             palette = palette,
             stageCoordsProvider = { stageCoords },
-            onSingleHandleDragStart = ::startSingleHandleGesture,
-            onGroupHandleDragStart = ::startGroupHandleGesture,
-            onHandleDragMove = ::updateHandleGesture,
-            onHandleDragEnd = ::endHandleGesture,
-            onHandleDragCancel = ::cancelHandleGesture,
+            onSingleHandleDragStart = { itemId, anchor -> startSingleHandleGesture(itemId, anchor) },
+            onGroupHandleDragStart = { anchor -> startGroupHandleGesture(anchor) },
+            onHandleDragMove = { worldPt -> updateHandleGesture(worldPt) },
+            onHandleDragEnd = { endHandleGesture() },
+            onHandleDragCancel = { cancelHandleGesture() },
         )
 
         if (loading && allActiveItems.isEmpty()) {
@@ -1233,6 +1400,8 @@ fun BoardScreen(store: JourneyStore) {
                 activePop = actionsPop,
                 onTogglePop = { pop -> actionsPop = pop },
                 onEdit = { item -> openEditor(item) },
+                onOpenTarget = { item -> openWidgetTarget(item) },
+                onSchedulePlace = { item -> schedulePlaceDialogItem = item },
                 onColor = { colorId ->
                     val changes =
                         unlockedSelected
@@ -1245,9 +1414,18 @@ fun BoardScreen(store: JourneyStore) {
                 onStyleVariant = { variantId ->
                     val changes =
                         unlockedSelected
-                            .filter { b3VariantsFor(it) != null }
+                            .filter { boardVariantsFor(it) != null }
                             .map { it ->
                                 it.s("id") to obj("style" to itemStyleObj(it).copyJson().apply { put("variant", variantId) })
+                            }
+                    applyPatches(changes)
+                },
+                onMapStyle = { lookId ->
+                    val changes =
+                        unlockedSelected
+                            .filter(::isMapWidget)
+                            .map { it ->
+                                it.s("id") to obj("style" to itemStyleObj(it).copyJson().apply { put("mapStyle", lookId) })
                             }
                     applyPatches(changes)
                 },
@@ -1461,6 +1639,7 @@ fun BoardScreen(store: JourneyStore) {
             onSelectAll = ::selectAllItems,
             onFitContent = ::fitContent,
             onEdit = { item -> openEditor(item) },
+            onOpenTarget = { item -> openWidgetTarget(item) },
             onOpenLookPop = { pop ->
                 menuJob?.cancel()
                 actionsPop = pop
@@ -1484,13 +1663,31 @@ fun BoardScreen(store: JourneyStore) {
         )
     }
 
-    // Sticker panel sheet (Note / Emoji)
+    // Sticker & Widget library sheet (Widget / Note / Emoji)
     if (panelOpen) {
         BoardStickerSheet(
+            snapshot = store.snapshot,
+            store = store,
             recentEmoji = recentEmoji,
             onSelectSpec = { spec -> createFromSpec(spec, null) },
             onDismiss = { panelOpen = false },
             designColors = designColors,
+            palette = palette,
+        )
+    }
+
+    // Place widget -> schedule to itinerary day picker dialog
+    val schedulingPlaceItem = schedulePlaceDialogItem
+    if (schedulingPlaceItem != null) {
+        val snap = store.snapshot
+        val selectableDays = widgetVisibleDays(snap) + widgetOutsideDays(snap)
+        val placeModel = widgetModel(snap ?: JSONObject(), schedulingPlaceItem)
+        BoardPlaceScheduleDayDialog(
+            days = selectableDays,
+            trip = snap?.optJSONObject("trip"),
+            placeName = placeModel.s("name").ifEmpty { "地点" },
+            onSelectDay = { dayId -> schedulePlaceToDay(schedulingPlaceItem, dayId) },
+            onDismiss = { schedulePlaceDialogItem = null },
             palette = palette,
         )
     }
