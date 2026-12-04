@@ -8,7 +8,6 @@ import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 
-const val RICH_NOTE_BLOCKED_MESSAGE = "这张便签带格式，暂请在网页编辑"
 const val BOARD_MAX_HISTORY = 100
 const val BOARD_DRAG_THRESHOLD_DP = 3.0
 const val BOARD_TODO_MAX_TITLE = 40
@@ -157,22 +156,6 @@ fun buildCreateItemData(
         "frame" to BoardFrame(pt.x, pt.y, t.w, t.h, 0.0, 1.0).toJson(),
         "z" to z,
     )
-}
-
-private val HTML_TAG_REGEX = Regex("<([^>]*)>")
-private val PLAIN_HTML_TAG_INNER_REGEX = Regex("^(?:/?div|br\\s*/?)$", RegexOption.IGNORE_CASE)
-
-/**
- * B3 transition rule (`11-原生端功能对齐.md` §5 B3):
- * A note may only enter plain-text editing if `content.html` is absent/empty or contains solely
- * attribute-less `<div>`/`</div>`/`<br>` tags.
- */
-fun isNotePlainEditable(content: JSONObject?): Boolean {
-    val html = content?.s("html").orEmpty()
-    if (html.isEmpty()) return true
-    return HTML_TAG_REGEX.findAll(html).all { match ->
-        PLAIN_HTML_TAG_INNER_REGEX.matches(match.groupValues[1].trim())
-    }
 }
 
 /** Port of `sectionMembers` in `Board.jsx:98-106`. */
@@ -780,7 +763,7 @@ fun recentDeletionItems(deletedItems: List<JSONObject>): List<JSONObject> =
 fun recentDeletionTitle(item: JSONObject): String {
     val content = itemContentObj(item)
     return when (content.s("type")) {
-        "note" -> content.s("text").ifEmpty { "空白便签" }
+        "note" -> content.s("text").ifEmpty { richTextToPlain(content.s("html")) }.ifEmpty { "空白便签" }
         "widget" -> "小组件 · ${content.s("kind")}"
         "text" -> content.s("text").ifEmpty { "文本" }
         "emoji" -> "表情 ${content.s("char").ifEmpty { content.s("emoji") }}".trimEnd()
@@ -808,7 +791,8 @@ fun boardItemAccessibilityLabel(item: JSONObject, selected: Boolean): String {
         }
     val detail =
         when (type) {
-            "note", "text" -> content.s("text").trim().take(30)
+            "note" -> content.s("text").ifEmpty { richTextToPlain(content.s("html")) }.trim().take(30)
+            "text" -> content.s("text").trim().take(30)
             "todo" -> content.s("title").ifBlank { "待办" }
             "section" -> content.s("title").ifBlank { "未命名分区" }
             "emoji" -> content.s("char").ifEmpty { content.s("emoji") }

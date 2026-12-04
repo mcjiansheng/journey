@@ -274,7 +274,7 @@ class BoardEditAcceptanceTest {
         waitTagGone("board-edit-text-dialog")
         waitText("B3新增文字", substring = true)
 
-        // 2. Plain vs Rich-HTML note guard
+        // 2. Rich-HTML note is directly editable in native editor (B4 removed B3 plain-only guard)
         if (!richNoteId.isNullOrBlank()) {
             compose.onNodeWithTag("board-zoom-fit").performClick()
             compose.waitForIdle()
@@ -283,9 +283,9 @@ class BoardEditAcceptanceTest {
             compose.onNodeWithTag("board-item-$richNoteId").performClick()
             waitTag("board-actions-bar")
             compose.onNodeWithTag("board-action-edit").performClick()
-            waitTag("board-toast-banner")
-            waitText("这张便签带格式，暂请在网页编辑")
-            assertTrue(compose.onAllNodesWithTag("board-edit-note-dialog").fetchSemanticsNodes().isEmpty())
+            waitTag("board-edit-note-dialog")
+            compose.onNodeWithTag("board-edit-note-cancel").performClick()
+            waitTagGone("board-edit-note-dialog")
         }
 
         // 3. Todo non-selected toggle

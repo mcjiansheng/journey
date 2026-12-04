@@ -600,13 +600,3 @@ fun scaled(
         scale = if (type == "text") boardJsRound(scale * 1000.0) / 1000.0 else 1.0,
     )
 }
-
-private val PLAIN_RICH_TEXT_AMP_REGEX = Regex("&(?!(?:[a-z]+|#\\d+|#x[0-9a-f]+);)", RegexOption.IGNORE_CASE)
-
-private fun escapeRichText(t: String): String =
-    t.replace(PLAIN_RICH_TEXT_AMP_REGEX, "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-
-/** Port of `plainToRichText` in `app/src/rich-text.js`. */
-fun plainToRichText(text: String = ""): String = escapeRichText(text).replace("\n", "<br>")
