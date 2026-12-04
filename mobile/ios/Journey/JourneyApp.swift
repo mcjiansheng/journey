@@ -490,15 +490,17 @@ struct WorkspaceView: View {
   @EnvironmentObject var store: JourneyStore
   @State private var tab = "itinerary"
   @State private var focusedActivity: JSON?
+  @State private var focusedDayID: String?
+  @State private var focusedFavoriteID: String?
   @State private var profile = false
   @State private var tabBarTop: CGFloat?
   var body: some View {
     TabView(selection: $tab) {
-      NavigationStack { ItineraryView(focusedActivity: focusedActivity).toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("itinerary")
-      NavigationStack { TripMapView().toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("map")
+      NavigationStack { ItineraryView(focusedActivity: focusedActivity, focusedDayID: focusedDayID).toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("itinerary")
+      NavigationStack { TripMapView(focusedFavoriteID: focusedFavoriteID).toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("map")
       NavigationStack {
         if tab == "board" {
-          BoardView(tabBarTop: tabBarTop).toolbar { personalToolbar }
+          BoardView(tabBarTop: tabBarTop, onOpen: openWidget).toolbar { personalToolbar }
             .onDisappear { store.boards.close() }
         }
       }.toolbar(.hidden, for: .tabBar).tag("board")
@@ -515,7 +517,7 @@ struct WorkspaceView: View {
       }
     }
     .onReceive(NotificationCenter.default.publisher(for: Notification.Name("journeyShowActivity"))) { note in
-      if let activity = note.object as? JSON { focusedActivity = activity; tab = "itinerary" }
+      if let activity = note.object as? JSON { focusedActivity = activity; focusedDayID = nil; tab = "itinerary" }
     }
     .onChange(of: tab) { _, value in
       guard let id = store.selectedTrip else { return }
@@ -534,6 +536,24 @@ struct WorkspaceView: View {
       }
     }
   }
+  private func openWidget(_ target: BoardWidgetDestination) {
+    switch target {
+    case .activity(let id):
+      focusedDayID = nil
+      focusedActivity = store.objects.first { $0.id == id && $0["kind"].string == "activity" && $0["state"].string == "active" }
+      tab = "itinerary"
+    case .day(let id):
+      focusedActivity = nil
+      focusedDayID = id
+      tab = "itinerary"
+    case .map(let favoriteID):
+      focusedFavoriteID = favoriteID
+      tab = "map"
+    case .ledger:
+      tab = "ledger"
+    }
+  }
+
   @ToolbarContentBuilder private var personalToolbar: some ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) {
       Button { profile = true } label: { Image(systemName: "person.crop.circle") }

@@ -638,6 +638,30 @@ function boardGeometryFixture() {
   b.call('itemRotation', { frame: {} });
   b.call('itemRotation', {});
 
+  // B7 map rendering and projection use these exact web outputs on both native clients.
+  for (const activity of [null, {}, {time: {}},
+    {time: {mode: 'precise', start: '09:30'}}, {time: {mode: 'precise', start: '23:59'}},
+    {time: {mode: 'flexible', period: 'morning'}}, {time: {mode: 'flexible', period: 'afternoon'}},
+    {time: {mode: 'flexible', period: 'evening'}}, {time: {mode: 'flexible', period: '上午'}}])
+    b.call('hourOf', activity);
+  for (const hour of [null, 0, 5, 6.5, 8, 9.5, 11, 12, 14, 15, 17, 18.5, 19.5, 20, 21, 23.9])
+    b.call('sky', hour);
+  for (const [seed, width, height] of [['place',168,168], ['route-day-1',352,168], ['places-star-amber',352,200], ['南京🎉',352,352]])
+    b.call('mapSvg', seed, width, height);
+  const mapBox = {x:182,y:26,w:146,h:116};
+  const mapPoints = [[118.8254,32.0418],[118.7969,32.0603],[118.783,32.048]];
+  for (const points of [[], [[118.8254,32.0418]], mapPoints, [[0,0],[0,0]], [[179,84],[-179,-84]]]) {
+    b.call('project', points, mapBox);
+    const view = b.call('geoFit', points, mapBox, 352,168);
+    if (view) {
+      b.call('geoProject', points, view,352,168);
+      b.call('geoTiles',view,352,168);
+    }
+  }
+  b.call('geoFit', [[118.8254,32.0418]], {x:84,y:67,w:0,h:0},168,168,{singleZoom:16});
+  b.call('geoFit', mapPoints, {x:26,y:40,w:300,h:140},352,200,{maxZoom:13});
+  b.call('geoTiles', {lng:179.99,lat:84,zoom:17},352,200,{maxZoom:17});
+
   return {
     ...header(
       [

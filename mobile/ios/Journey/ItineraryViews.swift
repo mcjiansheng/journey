@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ItineraryView: View {
   var focusedActivity: JSON? = nil
+  var focusedDayID: String? = nil
   @State private var highlighted = ""
   @State private var swapping = false
   @Environment(\.journeyPalette) private var palette
@@ -188,12 +189,15 @@ struct ItineraryView: View {
           }
         } } }.navigationTitle("与哪一天交换").toolbar { Button("取消") { swapping = false } }
       }
+    }.onChange(of: focusedDayID) { _, id in
+      if let id, days.contains(where: { $0.id == id }) { dayID = id }
     }.onChange(of: focusedActivity) { _, activity in
       guard let activity else { return }
       dayID = activity["payload"]["dayId"].string
       highlighted = activity.id
       Task { @MainActor in try? await Task.sleep(for: .milliseconds(100)); scroll.scrollTo(activity.id, anchor: .center); try? await Task.sleep(for: .seconds(1)); highlighted = "" }
     }.onAppear {
+      if let id = focusedDayID, days.contains(where: { $0.id == id }) { dayID = id }
       if let activity = focusedActivity { dayID = activity["payload"]["dayId"].string; highlighted = activity.id; Task { @MainActor in try? await Task.sleep(for: .milliseconds(100)); scroll.scrollTo(activity.id, anchor: .center); try? await Task.sleep(for: .seconds(1)); highlighted = "" } }
     }.refreshable {
       do { try await store.refresh() } catch { store.error = error.localizedDescription }

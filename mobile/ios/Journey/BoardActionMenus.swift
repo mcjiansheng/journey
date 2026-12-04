@@ -10,6 +10,8 @@ struct BoardActionMenus: View {
   var context = false
   var close: () -> Void = {}
   let align: (String) -> Void
+  let onOpen: (BoardWidgetDestination) -> Void
+  let onSchedule: (JSON) -> Void
 
   private var items: [JSON] { session.selectedItems }
   private var unlocked: [JSON] { session.unlockedItems }
@@ -20,10 +22,17 @@ struct BoardActionMenus: View {
       && items.allSatisfy { BoardDisplay.colorableTypes.contains($0["content"]["type"].string) }
   }
   private var variants: [[String]] {
-    guard let one, !allLocked,
-          ["note", "text", "emoji", "todo", "section"].contains(one["content"]["type"].string) else { return [] }
+    guard let one, !allLocked else { return [] }
     return BoardDisplay.variantsFor(one) ?? []
   }
+  private var mapLooks: [[String]] {
+    if let one, !allLocked, one["content"]["type"].string == "widget",
+       ["place", "places", "route"].contains(one["content"]["kind"].string) { return BoardDisplay.mapStyles }
+    return []
+  }
+  private var hasStyles: Bool { !variants.isEmpty || !mapLooks.isEmpty }
+  private var target: BoardWidgetDestination? { one.flatMap(BoardWidgetDestination.init) }
+  private var canSchedule: Bool { one.map(BoardWidgetScheduling.canSchedule) == true }
   private var canWrap: Bool { !items.isEmpty && !items.contains { $0["content"]["type"].string == "section" } }
   private var canEdit: Bool { one.map(BoardEditContent.canEdit) == true && !allLocked }
 
@@ -45,23 +54,32 @@ struct BoardActionMenus: View {
   private var overlayActions: some View {
     let baseY = bounds.minY - 68
     let y = min(max(80, stage.height - 80), baseY >= 80 ? baseY : max(80, bounds.maxY + 42))
-    let hasTop = canEdit || canColor || !variants.isEmpty || (items.count > 1 && !allLocked) || canWrap
-    let actionCount = (canEdit ? 1 : 0) + (canColor ? 1 : 0) + (!variants.isEmpty ? 1 : 0)
-      + ((items.count > 1 && !allLocked) ? 1 : 0) + (canWrap ? 1 : 0)
-    let halfBar = CGFloat(actionCount) * 22 + 10
+    let actionCount = (canEdit ? 1 : 0) + (canColor ? 1 : 0) + (hasStyles ? 1 : 0)
+      + ((items.count > 1 && !allLocked) ? 1 : 0) + (canWrap ? 1 : 0) + (target != nil ? 1 : 0)
+    let hasTop = actionCount > 0 || canSchedule
+    let halfBar = CGFloat(actionCount) * 22 + (canSchedule ? 48 : 0) + 10
     let x = min(max(halfBar, bounds.midX), max(halfBar, stage.width - halfBar))
     let railX = bounds.maxX + 35 <= stage.width - 26 ? bounds.maxX + 35 : max(27, bounds.minX - 33)
     let railY = min(max(bounds.midY, 175), max(175, stage.height - 172))
     return ZStack(alignment: .topLeading) {
       if hasTop {
         HStack(spacing: 0) {
+          if let one, canSchedule {
+            Button("加入行程") { onSchedule(one) }
+              .font(.subheadline.weight(.semibold)).padding(.horizontal, 10).frame(minHeight: 44)
+              .buttonStyle(.plain).foregroundStyle(palette.accent).fixedSize()
+              .accessibilityIdentifier("board.action.schedule")
+          }
+          if let target {
+            icon(target.title, "arrow.up.right.square", "open") { onOpen(target) }
+          }
           if let one, canEdit {
             icon(editTitle(one), "pencil", "edit") { session.beginEditing(one) }
           }
           if canColor {
             menu("颜色", "paintpalette", "color") { self.colorChoices }
           }
-          if !variants.isEmpty {
+          if hasStyles {
             menu("样式", "sparkles", "style") { self.styleChoices }
           }
           if items.count > 1, !allLocked {
@@ -95,10 +113,11 @@ struct BoardActionMenus: View {
       if let one, canEdit {
         row("编辑", "pencil") { session.beginEditing(one) }
       }
-      if canColor || !variants.isEmpty {
+      if let target { row(target.title, "arrow.up.right.square") { onOpen(target) } }
+      if canColor || hasStyles {
         popupButton("context-style") {
           if canColor { Section("颜色") { self.colorChoices } }
-          if !variants.isEmpty { Section("样式") { self.styleChoices } }
+          if hasStyles { Section("样式") { self.styleChoices } }
         } label: { contextLabel("外观与样式…", "paintpalette") }
       }
       row("复制一份", "plus.square.on.square") { Task { await session.duplicate() } }
@@ -132,10 +151,15 @@ struct BoardActionMenus: View {
     }
   }
 
-  private var styleChoices: some View {
+  @ViewBuilder private var styleChoices: some View {
     ForEach(variants, id: \.self) { entry in
       Button(entry[1]) { dismissPopup(); Task { await session.changeStyle(.object(["variant": .string(entry[0])])) } }
         .accessibilityIdentifier("board.variant." + entry[0])
+    }
+    if !variants.isEmpty && !mapLooks.isEmpty { Divider() }
+    ForEach(mapLooks, id: \.self) { entry in
+      Button("地图：" + entry[1]) { dismissPopup(); Task { await session.changeStyle(.object(["mapStyle": .string(entry[0])])) } }
+        .accessibilityIdentifier("board.mapStyle." + entry[0])
     }
   }
 

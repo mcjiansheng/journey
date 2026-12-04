@@ -81,6 +81,17 @@ import Foundation
     await create(data, edit: true)
   }
 
+  func addWidget(_ choice: BoardWidgetChoice, viewport: BoardViewport, stage: CGSize) async {
+    var data = choice.item
+    let frame = data["frame"]
+    let size = CGSize(width: frame["w"].number, height: frame["h"].number)
+    let point = BoardEditContent.spawnPoint(size: size, at: nil, viewport: viewport, stage: stage, items: store.activeItems)
+    data["frame"]["x"] = .number(point.x)
+    data["frame"]["y"] = .number(point.y)
+    data["z"] = .number(BoardViewport.topZ(store.activeItems))
+    await create(data, edit: false)
+  }
+
   private func create(_ data: JSON, edit: Bool) async {
     do {
       let item = try await store.add(data)

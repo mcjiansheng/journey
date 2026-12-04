@@ -4,7 +4,7 @@ struct BoardSelectionShape {
   let frame: BoardEditFrame
   let anchors: [String]
 
-  init?(items: [JSON], resizing: [String: BoardEditFrame] = [:]) {
+  init?(items: [JSON], resizing: [String: BoardEditFrame] = [:], widgetSizes: [String: String] = [:]) {
     guard let first = items.first else { return nil }
     let corners = ["nw", "ne", "se", "sw"]
     if items.count == 1 {
@@ -13,8 +13,11 @@ struct BoardSelectionShape {
         anchors = []
         return
       }
-      let type = first["content"]["type"].string
+      var item = first
+      if let size = widgetSizes[item.id] { item["style"]["size"] = .string(size) }
+      let type = item["content"]["type"].string
       let sides: [String] = switch type {
+      case "widget": BoardWidgetRules.edgeHandles(item).map { "side-" + $0 }
       case "text": ["side-w", "side-e"]
       case "note", "todo", "section": ["side-n", "side-e", "side-s", "side-w"]
       default: []
@@ -134,7 +137,8 @@ struct BoardObjectTransform {
                 items: Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) }), frames: frames)
   }
 
-  @MainActor func preview(at point: CGPoint, zoom: CGFloat, snapping: Bool) -> BoardTransformPreview {
+  @MainActor func preview(at point: CGPoint, zoom: CGFloat, snapping: Bool,
+                          previousWidgetSizes: [String: String] = [:]) -> BoardTransformPreview {
     switch mode {
     case .move(let bounds, let targets):
       var dx = point.x - start.x
@@ -176,7 +180,12 @@ struct BoardObjectTransform {
         return BoardTransformPreview(frames: [id: next], angle: next.rotation)
       }
       if anchor.hasPrefix("side-") {
-        var next = BoardEditGeometry.sideResize(item, frame: frame, point: point, side: String(anchor.suffix(1)))
+        let edge = String(anchor.suffix(1))
+        if item["content"]["type"].string == "widget" {
+          let draft = BoardWidgetResize.drag(item, frame: frame, point: point, edge: edge, previous: previousWidgetSizes[id])
+          return BoardTransformPreview(frames: [id: draft.frame], widgetSizes: [id: draft.size])
+        }
+        var next = BoardEditGeometry.sideResize(item, frame: frame, point: point, side: edge)
         if item["content"]["type"].string == "text" {
           var reflow = item
           reflow["frame"] = next.json
@@ -193,7 +202,8 @@ struct BoardObjectTransform {
     BoardEditGeometry.handleAngle(center, point) - BoardEditGeometry.handleAngle(center, start)
   }
 
-  static func patch(_ item: JSON, frame: BoardEditFrame, rotation: Bool, fixedTextWidth: Bool) -> JSON {
+  static func patch(_ item: JSON, frame: BoardEditFrame, rotation: Bool, fixedTextWidth: Bool,
+                    widgetSize: String? = nil) -> JSON {
     let original = BoardEditFrame(item["frame"])
     var patch: JSON = .object(["frame": frame.json])
     if item["content"]["type"].string == "stroke", frame.w != original.w || frame.h != original.h {
@@ -202,6 +212,7 @@ struct BoardObjectTransform {
       patch["content"] = content
     }
     var style = item["style"]
+    if let widgetSize { style["size"] = .string(widgetSize) }
     if fixedTextWidth, item["content"]["type"].string == "text" {
       style["autoWidth"] = .bool(false)
     }
@@ -215,6 +226,7 @@ struct BoardObjectTransform {
 
 struct BoardTransformPreview {
   var frames: [String: BoardEditFrame] = [:]
+  var widgetSizes: [String: String] = [:]
   var guides: [BoardEditGeometry.Guide] = []
   var angle: CGFloat?
 }

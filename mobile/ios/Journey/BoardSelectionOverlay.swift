@@ -100,11 +100,11 @@ struct BoardSelectionOverlay: View {
       case "text":
         return "\(Int(BoardEditGeometry.round(frame.scale * 100)))%"
       case "widget":
-        let names = ["S": "小", "M": "中", "L": "大"]
         var resized = item
         resized["frame"] = frame.json
+        if let size = preview.widgetSizes[item.id] { resized["style"]["size"] = .string(size) }
         let percent = Int(BoardEditGeometry.round(BoardEditGeometry.widgetScale(resized) * 100))
-        return "\(names[BoardDisplay.widgetSize(item)] ?? "小") · \(percent)%"
+        return "\(BoardWidgetResize.title(BoardDisplay.widgetSize(resized))) · \(percent)%"
       default: break
       }
     }

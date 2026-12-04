@@ -10,6 +10,7 @@ struct BoardObjectView: View {
   let tripID: String
   let accountID: String
   let baseURL: String
+  let snapshot: JSON
   @Binding var galleryIndex: Int
   let playback: BoardGIFPlayback
   let reduceMotion: Bool
@@ -61,6 +62,8 @@ struct BoardObjectView: View {
         palette.boardColor(look.token).opacity(look.opacity),
         style: StrokeStyle(lineWidth: look.width, lineCap: .round, lineJoin: .round))
         .allowsHitTesting(false)
+    case "widget":
+      BoardWidgetView(item: item, snapshot: snapshot, zoom: zoom, baseURL: baseURL)
     case "todo":
       BoardTodoView(item: item, size: size, toggle: toggleTodo)
     default:

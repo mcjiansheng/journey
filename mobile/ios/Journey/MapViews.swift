@@ -121,6 +121,7 @@ struct MapPinItem: Identifiable {
   var order: Int? = nil
 }
 struct TripMapView: View {
+  var focusedFavoriteID: String? = nil
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
   @Environment(\.journeyPalette) private var palette
   @EnvironmentObject var store: JourneyStore
@@ -141,6 +142,19 @@ struct TripMapView: View {
   @State private var pendingActivityPlace: JSON?
   let defaultMark: JSON = .object(["icon": .string("star"), "color": .string("amber")])
   func mark(_ pin: MapPinItem) -> JSON { pin.favorite?["payload"]["mark"].isNull == false ? pin.favorite!["payload"]["mark"] : defaultMark }
+  private func openFocusedFavorite() {
+    if let id = focusedFavoriteID,
+       let favorite = store.objects.first(where: { $0.id == id && $0["kind"].string == "favorite" && $0["state"].string == "active" }) {
+      showFavorite(favorite)
+    }
+  }
+  private func showFavorite(_ favorite: JSON) {
+    let place = favorite["payload"]
+    selected = MapPinItem(id: favorite.id, place: place, favorite: favorite)
+    if let c = Coordinates.coordinate(place) {
+      camera = .region(MKCoordinateRegion(center: c, span: .init(latitudeDelta: 0.02, longitudeDelta: 0.02)))
+    }
+  }
   func displayedGroups(for visiblePins: [MapPinItem]) -> [[MapPinItem]] {
     let lookup = Dictionary(uniqueKeysWithValues: visiblePins.map { ($0.id, $0) })
     let covered = Set(groups.flatMap { $0 })
@@ -260,12 +274,7 @@ struct TripMapView: View {
           }
           ForEach(result.visibleFavorites) { o in
             Button {
-              selected = MapPinItem(id: o.id, place: o["payload"], favorite: o)
-              if let c = Coordinates.coordinate(o["payload"]) {
-                camera = .region(
-                  MKCoordinateRegion(
-                    center: c, span: .init(latitudeDelta: 0.02, longitudeDelta: 0.02)))
-              }
+              showFavorite(o)
             } label: {
               VStack(alignment: .leading) {
                 HStack { FavoriteMarkBadge(mark: o["payload"]["mark"].isNull ? defaultMark : o["payload"]["mark"]); Text(o["payload"]["name"].string) }
@@ -277,6 +286,9 @@ struct TripMapView: View {
       }.frame(maxHeight: 250)
     }.onAppear {
       fitInitialCamera(places: result.fitPlaces)
+      openFocusedFavorite()
+    }.onChange(of: focusedFavoriteID) { _, _ in
+      openFocusedFavorite()
     }.onChange(of: result.fitPlaces) { _, places in
       fitInitialCamera(places: places)
     }.onChange(of: result.mark) { _, mark in
