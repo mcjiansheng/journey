@@ -1002,6 +1002,19 @@ class SharedFixturesTest {
     }
 
     @Test
+    fun boardExportRulesMatchTheWebClient() {
+        val boardGeo = Fixtures.load("board-geometry.json")
+        val cases = Fixtures.cases(boardGeo, "exportScale", "board-export")
+        assertEquals(11, cases.size)
+        for (c in cases) {
+            val w = (c.args.get(0) as Number).toDouble()
+            val h = (c.args.get(1) as Number).toDouble()
+            val expected = (c.result as Number).toDouble()
+            assertEquals("exportScale ${c.args}", expected, exportScale(w, h), 1e-9)
+        }
+    }
+
+    @Test
     fun fixtureComparisonToleratesFloatingPointNoiseOnly() {
         assertTrue(Fixtures.same(JSONObject("""{"a":[1,2.5],"b":null}"""), JSONObject("""{"b":null,"a":[1.0,2.5000000000001]}""")))
         assertFalse(Fixtures.same(JSONObject("""{"a":1}"""), JSONObject("""{"a":1,"b":2}""")))

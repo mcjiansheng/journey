@@ -142,6 +142,7 @@ fun BoardItemView(
     onGalleryAddImages: () -> Unit = {},
     selected: Boolean = false,
     marqueeActive: Boolean = false,
+    exportMode: Boolean = false,
     onTodoToggle: ((JSONObject) -> Unit)? = null,
     onNoteChecklistToggle: ((Int) -> Unit)? = null,
     onTextMeasure: ((BoardSize) -> Unit)? = null,
@@ -260,6 +261,7 @@ fun BoardItemView(
                     reducedMotion = reducedMotion,
                     index = galleryIndex,
                     marqueeActive = marqueeActive,
+                    exportMode = exportMode,
                     onIndexChange = onGalleryIndexChange,
                     onAddImages = onGalleryAddImages,
                     onManualPlayGif = { onManualPlayGif(id) },
@@ -761,6 +763,7 @@ private fun GalleryItemView(
     reducedMotion: Boolean,
     index: Int,
     marqueeActive: Boolean = false,
+    exportMode: Boolean = false,
     onIndexChange: (Int) -> Unit,
     onAddImages: () -> Unit,
     onManualPlayGif: () -> Unit,
@@ -805,19 +808,21 @@ private fun GalleryItemView(
                     .background(palette.text.copy(alpha = 0.06f))
             ) {
                 if (current == null) {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .padding(10.dp)
-                            .border(1.5.dp, palette.border, RoundedCornerShape(10.dp))
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = !marqueeActive, onClick = onAddImages)
-                            .semantics {
-                                testTag = "board-gallery-empty-add-$itemId"
-                                contentDescription = "添加图片"
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("＋ 添加图片", color = palette.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    if (!exportMode) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .padding(10.dp)
+                                .border(1.5.dp, palette.border, RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !marqueeActive, onClick = onAddImages)
+                                .semantics {
+                                    testTag = "board-gallery-empty-add-$itemId"
+                                    contentDescription = "添加图片"
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("＋ 添加图片", color = palette.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 } else {
                     val crop = current.optJSONObject("crop")
@@ -873,7 +878,7 @@ private fun GalleryItemView(
                     }
                 }
 
-                if (count > 1) {
+                if (count > 1 && !exportMode) {
                     Surface(
                         modifier =
                             Modifier.align(Alignment.CenterStart)

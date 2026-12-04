@@ -471,9 +471,9 @@ class BoardEditAcceptanceTest {
 
         // 8. Recent deletions sheet + restore + capture android-board-recent-deletions
         if (!deletedSeedId.isNullOrBlank()) {
-            compose.onNodeWithTag("board-more-btn").performClick()
-            waitTag("board-more-recent-deletions")
-            compose.onNodeWithTag("board-more-recent-deletions").performClick()
+            compose.onNodeWithTag("board-title-chip").performClick()
+            waitTag("board-switcher-deletions")
+            compose.onNodeWithTag("board-switcher-deletions").performClick()
             waitTag("board-recent-deletions-sheet")
             waitTag("board-restore-$deletedSeedId")
             SystemClock.sleep(200)

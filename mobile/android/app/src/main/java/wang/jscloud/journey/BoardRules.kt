@@ -386,3 +386,49 @@ fun isStaleResponse(res: JSONObject?, cursor: Long, epoch: Long?): Boolean {
     val resCursor = (res.opt("cursor") as? Number)?.toLong() ?: 0L
     return resEpoch == epoch && resCursor < cursor
 }
+
+/** Matches Web `Board.jsx`: trip owner, or admin when teamMode == 'admin'. */
+fun canDeleteBoard(snapshot: JSONObject?, currentUserId: String?): Boolean {
+    val uid = currentUserId?.takeIf { it.isNotBlank() } ?: return false
+    val trip = snapshot?.optJSONObject("trip") ?: return false
+    if (trip.s("ownerId") == uid) return true
+    if (trip.s("teamMode") != "admin") return false
+    val me = snapshot.a("members").rows().find { it.s("userId") == uid }
+    return me?.optBoolean("isAdmin") == true
+}
+
+/** Matches Web `Board.jsx`: trip owner or any trip admin can restore deleted boards. */
+fun canRestoreBoard(snapshot: JSONObject?, currentUserId: String?): Boolean {
+    val uid = currentUserId?.takeIf { it.isNotBlank() } ?: return false
+    val trip = snapshot?.optJSONObject("trip") ?: return false
+    if (trip.s("ownerId") == uid) return true
+    val me = snapshot.a("members").rows().find { it.s("userId") == uid }
+    return me?.optBoolean("isAdmin") == true
+}
+
+/** Picks the neighbor active board after deleting `deletingId`, matching Web `Board.jsx`. */
+fun neighborBoardAfterDelete(boards: List<JSONObject>, deletingId: String): JSONObject? {
+    val idx = boards.indexOfFirst { it.s("id") == deletingId }
+    if (idx < 0) return boards.firstOrNull { it.s("id") != deletingId }
+    return boards.getOrNull(idx + 1) ?: boards.getOrNull(idx - 1)
+}
+
+/** Builds `(boardId, patch)` for `pinWidgetToBoard`, matching `board-sync.js`. */
+fun buildPinnedWidgetPatch(
+    boards: List<JSONObject>,
+    content: JSONObject,
+    size: String = "M",
+): Pair<String, JSONObject> {
+    val targetBoardId = boards.firstOrNull()?.s("id")?.ifBlank { null } ?: DEFAULT_BOARD_ID
+    val (w, h) = WIDGET_SIZES[size] ?: (352 to 168)
+    val widgetContent = content.copyJson().apply { put("type", "widget") }
+    val patch =
+        obj(
+            "boardId" to targetBoardId,
+            "content" to widgetContent,
+            "style" to obj("size" to size),
+            "frame" to obj("x" to 200, "y" to 150, "w" to w, "h" to h, "scale" to 1),
+            "z" to 1,
+        )
+    return targetBoardId to patch
+}

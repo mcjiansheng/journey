@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,13 +54,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -90,9 +94,11 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -104,6 +110,13 @@ private data class BoardToastBanner(
     val id: Long,
     val message: String,
     val undoIds: List<String> = emptyList(),
+)
+
+private data class BoardExportResultState(
+    val file: File,
+    val fileName: String,
+    val width: Int,
+    val height: Int,
 )
 
 private sealed class HandleGesture {
@@ -157,10 +170,17 @@ private sealed class HandleGesture {
 fun BoardScreen(store: JourneyStore) {
     val tripId = store.tripId ?: return
     val boards = store.boards()
-    val activeBoard = boards.firstOrNull()
-    val boardId = activeBoard?.s("id")?.ifBlank { null } ?: DEFAULT_BOARD_ID
+    val deletedBoardsList = store.deletedBoards()
+    val resolvedBoardId = resolveBoardId(store.snapshot, store.selectedBoardId)
+    val activeBoard = boards.find { it.s("id") == resolvedBoardId } ?: boards.firstOrNull()
+    val boardId = activeBoard?.s("id")?.ifBlank { null } ?: resolvedBoardId
     val boardPayload = activeBoard?.o("payload")
     val boardTitle = boardPayload?.s("title")?.ifBlank { null } ?: DEFAULT_BOARD_TITLE
+    val tripName = store.snapshot?.o("trip")?.s("name")
+
+    LaunchedEffect(boardId) {
+        store.selectBoard(boardId)
+    }
 
     val context = LocalContext.current
     val palette = LocalJourneyPalette.current
@@ -190,7 +210,14 @@ fun BoardScreen(store: JourneyStore) {
     var contextMenu by remember(tripId, boardId) { mutableStateOf<BoardContextMenuState?>(null) }
     var panelOpen by remember(tripId, boardId) { mutableStateOf(false) }
     var deletionsOpen by remember(tripId, boardId) { mutableStateOf(false) }
+    var switcherOpen by remember(tripId) { mutableStateOf(false) }
+    var switcherRenamingBoardId by remember(tripId) { mutableStateOf<String?>(null) }
     var moreMenuOpen by remember(tripId, boardId) { mutableStateOf(false) }
+    var exportPlan by remember(tripId, boardId) { mutableStateOf<BoardExportPlan?>(null) }
+    var exportProgress by remember(tripId, boardId) { mutableStateOf<Pair<Float, String>?>(null) }
+    var exportResult by remember(tripId, boardId) { mutableStateOf<BoardExportResultState?>(null) }
+    var exportJob by remember(tripId, boardId) { mutableStateOf<Job?>(null) }
+    val exportGraphicsLayer = rememberGraphicsLayer()
     var snapOn by remember(context) { mutableStateOf(BoardLocalPrefs.isSnapEnabled(context)) }
     var recentEmoji by remember(context) { mutableStateOf(BoardLocalPrefs.loadRecentEmoji(context)) }
 
@@ -297,6 +324,72 @@ fun BoardScreen(store: JourneyStore) {
     fun showToast(message: String, undoIds: List<String> = emptyList()) {
         toastSeq += 1L
         toast = BoardToastBanner(id = toastSeq, message = message, undoIds = undoIds)
+    }
+
+    LaunchedEffect(store.boardNotice) {
+        val msg = store.boardNotice ?: return@LaunchedEffect
+        store.boardNotice = null
+        showToast(msg)
+    }
+
+    fun startBoardExport() {
+        if (exportJob != null) return
+        val itemsToExport = latestActiveItems
+        if (itemsToExport.isEmpty()) {
+            showToast("白板上还没有内容可以导出")
+            return
+        }
+        val plan = computeBoardExportPlan(itemsToExport, latestMeasuredTextSizes)
+        if (plan == null) {
+            showToast("白板上还没有内容可以导出")
+            return
+        }
+        selectedIds = emptySet()
+        editingId = null
+        contextMenu = null
+        actionsOpen = false
+        actionsPop = null
+        panelOpen = false
+        switcherOpen = false
+        exportPlan = plan
+        exportProgress = 0.08f to "正在载入图片"
+        val fileName = exportFileName(tripName, boardTitle)
+        exportJob =
+            scope.launch {
+                try {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    if (!isActive) throw CancellationException()
+                    exportProgress = 0.45f to "正在绘制"
+                    delay(180)
+                    withFrameNanos { }
+                    if (!isActive) throw CancellationException()
+                    val imageBitmap = exportGraphicsLayer.toImageBitmap()
+                    val androidBitmap = imageBitmap.asAndroidBitmap()
+                    exportProgress = 0.85f to "正在生成 PNG"
+                    val outFile = createExportCacheFile(context, fileName)
+                    withContext(Dispatchers.IO) {
+                        writePngBitmapToFile(androidBitmap, outFile)
+                    }
+                    if (!isActive) throw CancellationException()
+                    BoardExportTestHooks.lastExportFile = outFile
+                    BoardExportTestHooks.lastExportWidth = plan.pixelW
+                    BoardExportTestHooks.lastExportHeight = plan.pixelH
+                    exportPlan = null
+                    exportProgress = null
+                    exportResult = BoardExportResultState(outFile, fileName, plan.pixelW, plan.pixelH)
+                } catch (_: CancellationException) {
+                    exportPlan = null
+                    exportProgress = null
+                    showToast("已取消导出")
+                } catch (err: Exception) {
+                    exportPlan = null
+                    exportProgress = null
+                    showToast(err.message ?: "导出失败，请稍后重试")
+                } finally {
+                    exportJob = null
+                }
+            }
     }
 
     fun applyPatches(changes: List<Pair<String, JSONObject>>, record: Boolean = true) {
@@ -2304,26 +2397,28 @@ fun BoardScreen(store: JourneyStore) {
             )
         }
 
-        // Top-left board title chip
+        // Top-left board title chip -> BoardSwitcherSheet
         Surface(
             modifier =
                 Modifier.align(Alignment.TopStart)
                     .padding(start = 14.dp, top = 10.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    )
-                    .semantics { testTag = "board-title-chip" },
+                    .clickable {
+                        switcherRenamingBoardId = null
+                        switcherOpen = true
+                    }
+                    .semantics {
+                        testTag = "board-title-chip"
+                        contentDescription = "当前白板：$boardTitle，切换或管理白板"
+                    },
             shape = RoundedCornerShape(999.dp),
             color = palette.elevated.copy(alpha = if (palette.reducedTransparency) 1f else 0.92f),
             border = BorderStroke(1.dp, palette.border),
             shadowElevation = if (palette.reducedTransparency) 0.dp else 3.dp,
         ) {
             Row(
-                modifier = Modifier.height(40.dp).padding(horizontal = 14.dp),
+                modifier = Modifier.height(40.dp).padding(start = 14.dp, end = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
                     Icons.AutoMirrored.Outlined.StickyNote2,
@@ -2339,10 +2434,16 @@ fun BoardScreen(store: JourneyStore) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Icon(
+                    Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = palette.muted,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
 
-        // Top-right more menu (最近删除 / 全选 / 适应全板)
+        // Top-right more menu (全选 / 适应全板; 最近删除已合并至白板切换菜单)
         Box(
             modifier =
                 Modifier.align(Alignment.TopEnd)
@@ -2366,15 +2467,6 @@ fun BoardScreen(store: JourneyStore) {
                 expanded = moreMenuOpen,
                 onDismissRequest = { moreMenuOpen = false },
             ) {
-                DropdownMenuItem(
-                    text = { Text("最近删除") },
-                    onClick = {
-                        moreMenuOpen = false
-                        panelOpen = false
-                        deletionsOpen = true
-                    },
-                    modifier = Modifier.semantics { testTag = "board-more-recent-deletions" },
-                )
                 DropdownMenuItem(
                     text = { Text("全选") },
                     enabled = allActiveItems.isNotEmpty(),
@@ -2508,6 +2600,7 @@ fun BoardScreen(store: JourneyStore) {
             onDismiss = { contextMenu = null },
             onAddSpecAt = { spec, worldPt -> createFromSpec(spec, worldPt) },
             onPickImagesAt = { worldPt -> launchImagePicker(worldPt) },
+            onExportImage = ::startBoardExport,
             onSelectAll = ::selectAllItems,
             onFitContent = ::fitContent,
             onEdit = { item -> openEditor(item) },
@@ -2590,12 +2683,160 @@ fun BoardScreen(store: JourneyStore) {
         )
     }
 
-    // Recent deletions sheet
+    // Recent deletions sheet (boards + items)
     if (deletionsOpen) {
+        val currentUserId = store.user?.s("id")
+        val allowRestoreBoard = canRestoreBoard(store.snapshot, currentUserId)
         BoardRecentDeletionsSheet(
             deletedItems = store.boardSync.deletedItems,
             onRestore = { id -> restoreItems(listOf(id)) },
             onDismiss = { deletionsOpen = false },
+            palette = palette,
+            deletedBoards = deletedBoardsList,
+            canRestoreBoard = allowRestoreBoard,
+            onRestoreBoard = { board ->
+                val targetId = board.s("id")
+                store.launch {
+                    runCatching {
+                        store.restoreBoard(targetId)
+                        withContext(Dispatchers.Main) {
+                            deletionsOpen = false
+                            store.selectBoard(targetId)
+                        }
+                    }.onFailure { err ->
+                        withContext(Dispatchers.Main) { showToast(err.message ?: "恢复白板失败，请稍后重试") }
+                    }
+                }
+            },
+        )
+    }
+
+    // Board switcher sheet
+    if (switcherOpen) {
+        val currentUserId = store.user?.s("id")
+        val counts =
+            remember(boards, boardId, allActiveItems.size) {
+                boards.mapNotNull { b ->
+                    val bid = b.s("id")
+                    val cnt =
+                        if (bid == boardId) allActiveItems.size
+                        else store.boardSync.cachedActiveItemCount(tripId, bid)
+                    cnt?.let { bid to it }
+                }.toMap()
+            }
+        BoardSwitcherSheet(
+            boards = boards,
+            currentBoard = activeBoard,
+            counts = counts,
+            startRenaming = switcherRenamingBoardId == boardId,
+            canCreate = canCreateBoard(store.objects()),
+            canDelete = canDeleteBoard(store.snapshot, currentUserId),
+            canExport = allActiveItems.isNotEmpty(),
+            onDismiss = {
+                switcherRenamingBoardId = null
+                switcherOpen = false
+            },
+            onSwitch = { targetId ->
+                switcherRenamingBoardId = null
+                store.selectBoard(targetId)
+            },
+            onCreate = {
+                if (!canCreateBoard(store.objects())) {
+                    showToast(boardFullMessage("board"))
+                    return@BoardSwitcherSheet
+                }
+                store.launch {
+                    runCatching {
+                        val newId = store.createBoard()
+                        withContext(Dispatchers.Main) {
+                            switcherRenamingBoardId = newId
+                            switcherOpen = true
+                            store.selectBoard(newId)
+                        }
+                    }.onFailure { err ->
+                        withContext(Dispatchers.Main) { showToast(err.message ?: "新建白板失败，请稍后重试") }
+                    }
+                }
+            },
+            onRename = { board, newTitle ->
+                store.launch {
+                    runCatching {
+                        store.patchBoard(board.s("id"), obj("title" to newTitle))
+                    }.onFailure { err ->
+                        withContext(Dispatchers.Main) { showToast(err.message ?: "重命名失败，请稍后重试") }
+                    }
+                }
+            },
+            onDelete = { board ->
+                val deletingId = board.s("id")
+                val deletingTitle = board.o("payload").s("title").ifBlank { DEFAULT_BOARD_TITLE }
+                val neighbor = neighborBoardAfterDelete(boards, deletingId)
+                store.launch {
+                    runCatching {
+                        store.deleteBoard(deletingId)
+                        withContext(Dispatchers.Main) {
+                            if (neighbor != null) store.selectBoard(neighbor.s("id"))
+                            showToast("已删除白板「$deletingTitle」")
+                        }
+                    }.onFailure { err ->
+                        withContext(Dispatchers.Main) { showToast(err.message ?: "删除白板失败，请稍后重试") }
+                    }
+                }
+            },
+            onOpenDeletions = {
+                panelOpen = false
+                deletionsOpen = true
+            },
+            onExport = ::startBoardExport,
+            palette = palette,
+        )
+    }
+
+    // Offscreen full-board host & progress / result dialogs for PNG export
+    val activeExportPlan = exportPlan
+    if (activeExportPlan != null) {
+        BoardExportOffscreenHost(
+            plan = activeExportPlan,
+            store = store,
+            snapshot = store.snapshot,
+            tripId = tripId,
+            designColors = designColors,
+            palette = palette,
+            galleryIndices = galleryIndices,
+            graphicsLayer = exportGraphicsLayer,
+        )
+    }
+    val activeExportProgress = exportProgress
+    if (activeExportProgress != null) {
+        BoardExportProgressDialog(
+            progress = activeExportProgress.first,
+            label = activeExportProgress.second,
+            onCancel = { exportJob?.cancel() },
+            palette = palette,
+        )
+    }
+    val activeExportResult = exportResult
+    if (activeExportResult != null) {
+        BoardExportResultDialog(
+            fileName = activeExportResult.fileName,
+            width = activeExportResult.width,
+            height = activeExportResult.height,
+            onSaveToGallery = {
+                scope.launch {
+                    val saved =
+                        withContext(Dispatchers.IO) {
+                            savePngToGallery(context, activeExportResult.file, activeExportResult.fileName)
+                        }
+                    exportResult = null
+                    showToast(if (saved.isSuccess) "已存入相册" else "存入相册失败：${saved.exceptionOrNull()?.message ?: "未知错误"}")
+                }
+            },
+            onShare = {
+                runCatching { shareExportedPng(context, activeExportResult.file) }
+                    .onFailure { err -> showToast("分享失败：${err.message ?: "无可用分享应用"}") }
+                exportResult = null
+            },
+            onDismiss = { exportResult = null },
             palette = palette,
         )
     }

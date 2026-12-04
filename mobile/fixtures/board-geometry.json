@@ -3,6 +3,7 @@
   "sources": [
     "app/src/board.js",
     "app/src/board-geometry.js",
+    "app/src/board-export.js",
     "app/src/rich-text.js",
     "design/tokens.json"
   ],
@@ -16673,6 +16674,105 @@
         8
       ],
       "result": false
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        400,
+        300
+      ],
+      "result": 2
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        1200,
+        800
+      ],
+      "result": 2
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        2400,
+        2400
+      ],
+      "result": 2
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        4000,
+        3000
+      ],
+      "result": 1.4142135623730951
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        6000,
+        4000
+      ],
+      "result": 1
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        8000,
+        6000
+      ],
+      "result": 0.7071067811865476
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        10000,
+        200
+      ],
+      "result": 1.6
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        200,
+        20000
+      ],
+      "result": 0.8
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        32000,
+        400
+      ],
+      "result": 0.5
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        80000,
+        500
+      ],
+      "result": 0.25
+    },
+    {
+      "module": "board-export",
+      "fn": "exportScale",
+      "args": [
+        25000,
+        20000
+      ],
+      "result": 0.25
     },
     {
       "module": "tokens",

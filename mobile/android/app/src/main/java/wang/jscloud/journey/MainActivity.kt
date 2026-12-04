@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
@@ -670,7 +671,9 @@ fun ItineraryScreen(
             TextButton({ sorting = false }) { Text("完成") }
         } else {
             Box {
-                IconButton({ dayMenu = true }) { Icon(Icons.Outlined.MoreHoriz, "当天菜单") }
+                IconButton({ dayMenu = true }, modifier = Modifier.semantics { testTag = "day-menu-btn" }) {
+                    Icon(Icons.Outlined.MoreHoriz, "当天菜单")
+                }
                 DropdownMenu(dayMenu, { dayMenu = false }) {
                     DropdownMenuItem(text = { Text("调整顺序") }, onClick = { sorting = true; dayMenu = false })
                     DropdownMenuItem(
@@ -683,6 +686,14 @@ fun ItineraryScreen(
                         onClick = { dayMenu = false; onSchedule() },
                     )
                     day?.let { currentDay ->
+                        DropdownMenuItem(
+                            text = { Text("贴到白板") },
+                            onClick = {
+                                dayMenu = false
+                                s.pinWidgetToBoard(obj("kind" to "day", "dayId" to currentDay.s("id")), "M")
+                            },
+                            modifier = Modifier.semantics { testTag = "pin-day-to-board" },
+                        )
                         HorizontalDivider()
                         val directDeleteDay = canDeleteDirectly(trip, members, s.user?.s("id"))
                         val ownWishDelete =
@@ -886,7 +897,10 @@ fun ObjectActions(s: JourneyStore, o: JSONObject, onEdit: (() -> Unit)? = null, 
             if (wishes > 0) Text("$wishes 人" + if (deleted) "支持恢复" else "希望删除", style = MaterialTheme.typography.labelSmall)
         }
         Box {
-            IconButton({ expanded = true }) { Icon(Icons.Outlined.MoreVert, "更多操作") }
+            IconButton(
+                { expanded = true },
+                modifier = Modifier.semantics { testTag = "object-more-${o.s("id")}" },
+            ) { Icon(Icons.Outlined.MoreVert, "更多操作") }
             DropdownMenu(expanded, { expanded = false }) {
                 if (!deleted && onEdit != null) DropdownMenuItem(text = { Text("编辑") },
                     leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { expanded = false; onEdit() })
@@ -898,6 +912,14 @@ fun ObjectActions(s: JourneyStore, o: JSONObject, onEdit: (() -> Unit)? = null, 
                         expanded = false
                         s.action { s.mutate("express", o.s("id"), generation = o.optInt("generation"),
                             expression = obj("notParticipating" to !(own?.optBoolean("notParticipating") ?: false))) }
+                    })
+                if (!deleted && o.s("kind") == "activity") DropdownMenuItem(
+                    text = { Text("贴到白板") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.StickyNote2, null) },
+                    modifier = Modifier.semantics { testTag = "pin-activity-to-board-${o.s("id")}" },
+                    onClick = {
+                        expanded = false
+                        s.pinWidgetToBoard(obj("kind" to "activity", "activityId" to o.s("id")), "M")
                     })
                 val field = if (deleted) "wishRestore" else "wishDelete"
                 DropdownMenuItem(text = { Text((if (own?.optBoolean(field) == true) "取消" else "") +

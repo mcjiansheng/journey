@@ -111,6 +111,8 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     var highlightedActivity by mutableStateOf<String?>(null)
     var selectedDay by mutableStateOf<String?>(null)
     var focusedFavoriteId by mutableStateOf<String?>(null)
+    var selectedBoardId by mutableStateOf<String?>(null)
+    var boardNotice by mutableStateOf<String?>(null)
     var staticMapAvailable by mutableStateOf(false)
         private set
     var pending by mutableStateOf<List<JSONObject>>(emptyList())
@@ -350,8 +352,10 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
                 else -> "行程"
             }
         selectedDay = context.s("dayId").ifBlank { null }
+        val boardCtx = context.o("board")
+        selectedBoardId = boardCtx.s("boardId").ifBlank { null }
         boardViewports.clear()
-        val savedViewports = context.o("board").o("viewports")
+        val savedViewports = boardCtx.o("viewports")
         savedViewports.keys().forEach { bid ->
             parseBoardViewport(savedViewports.optJSONObject(bid))?.let { vp ->
                 boardViewports["$id:$bid"] = vp
@@ -367,6 +371,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         launch {
             saveContext()
             boardSync.resetActiveBoard()
+            selectedBoardId = null
             tripId = null
             snapshot = null
         }
@@ -387,6 +392,9 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
             },
         )
         existing.put("dayId", selectedDay ?: JSONObject.NULL)
+        val boardCtx = existing.optJSONObject("board")?.copyJson() ?: JSONObject()
+        boardCtx.put("boardId", selectedBoardId ?: JSONObject.NULL)
+        existing.put("board", boardCtx)
         c.put(id, existing)
         account.put("contexts", c)
         persist()
@@ -574,6 +582,29 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
             objectType = "board",
             generation = target.optInt("generation", 0),
         )
+    }
+
+    fun selectBoard(boardId: String) {
+        if (selectedBoardId == boardId) return
+        selectedBoardId = boardId
+        launch { saveContext() }
+    }
+
+    fun pinWidgetToBoard(content: JSONObject, size: String = "M") {
+        val tid = tripId ?: return
+        val currentBoards = boards()
+        val (targetBoardId, patch) = buildPinnedWidgetPatch(currentBoards, content, size)
+        selectedBoardId = targetBoardId
+        boardNotice = "已贴到白板"
+        page = "白板"
+        val itemId = UUID.randomUUID().toString()
+        launch {
+            if (currentBoards.isEmpty()) {
+                ensureDefaultBoard()
+            }
+            boardSync.appendPinnedItem(tid, targetBoardId, itemId, patch)
+            saveContext()
+        }
     }
 
     /**

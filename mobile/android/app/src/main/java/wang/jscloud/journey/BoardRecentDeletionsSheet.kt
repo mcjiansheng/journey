@@ -43,6 +43,9 @@ fun BoardRecentDeletionsSheet(
     onRestore: (String) -> Unit,
     onDismiss: () -> Unit,
     palette: JourneyPalette,
+    deletedBoards: List<JSONObject> = emptyList(),
+    canRestoreBoard: Boolean = false,
+    onRestoreBoard: (JSONObject) -> Unit = {},
 ) {
     val visibleDeleted = recentDeletionItems(deletedItems)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -73,7 +76,7 @@ fun BoardRecentDeletionsSheet(
                 }
             }
 
-            if (visibleDeleted.isEmpty()) {
+            if (deletedBoards.isEmpty() && visibleDeleted.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center,
@@ -82,9 +85,69 @@ fun BoardRecentDeletionsSheet(
                 }
             } else {
                 Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (deletedBoards.isNotEmpty()) {
+                        Text(
+                            "白板",
+                            color = palette.muted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        deletedBoards.forEach { b ->
+                            val bid = b.s("id")
+                            val title = b.o("payload").s("title").ifBlank { DEFAULT_BOARD_TITLE }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.card,
+                                border = BorderStroke(1.dp, palette.border),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = title,
+                                            color = palette.text,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text("整块白板及其内容", color = palette.muted, fontSize = 12.sp)
+                                    }
+                                    if (canRestoreBoard) {
+                                        OutlinedButton(
+                                            onClick = { onRestoreBoard(b) },
+                                            modifier = Modifier.semantics { testTag = "board-restore-board-$bid" },
+                                        ) {
+                                            Text("恢复")
+                                        }
+                                    } else {
+                                        Text(
+                                            "需创建者或管理员恢复",
+                                            color = palette.muted,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.semantics { testTag = "board-restore-board-hint-$bid" },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (visibleDeleted.isNotEmpty()) {
+                            Text(
+                                "对象",
+                                color = palette.muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+
                     visibleDeleted.forEach { item ->
                         val id = item.s("id")
                         val title = recentDeletionTitle(item)

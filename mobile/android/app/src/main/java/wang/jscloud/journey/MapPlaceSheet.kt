@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -131,6 +133,15 @@ fun MapPlaceDetailSheet(
                         Icon(Icons.Outlined.Star, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("已收藏", maxLines = 1, softWrap = false)
+                    }
+                    SecondaryButton(
+                        onClick = {
+                            onDismiss()
+                            s.pinWidgetToBoard(obj("kind" to "place", "favoriteId" to currentFavorite.s("id")), "S")
+                        },
+                        modifier = Modifier.semantics { testTag = "pin-place-to-board" },
+                    ) {
+                        Text("贴到白板", maxLines = 1, softWrap = false)
                     }
                 }
                 SecondaryButton(onClick = { onSetOrigin(place) }) {
