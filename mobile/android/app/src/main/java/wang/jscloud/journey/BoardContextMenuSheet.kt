@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CropFree
@@ -20,12 +21,15 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.HorizontalDivider
@@ -61,9 +65,13 @@ fun BoardContextMenuSheet(
     hasActiveItems: Boolean,
     onDismiss: () -> Unit,
     onAddSpecAt: (BoardCreateSpec, BoardPoint) -> Unit,
+    onPickImagesAt: (BoardPoint) -> Unit = {},
     onSelectAll: () -> Unit,
     onFitContent: () -> Unit,
     onEdit: (JSONObject) -> Unit,
+    onGalleryAdd: (JSONObject) -> Unit = {},
+    onSaveSticker: (JSONObject) -> Unit = {},
+    onOpenTarget: (JSONObject) -> Unit = {},
     onOpenLookPop: (String) -> Unit,
     onDuplicate: () -> Unit,
     onFront: () -> Unit,
@@ -99,6 +107,10 @@ fun BoardContextMenuSheet(
                         onDismiss()
                         onAddSpecAt(BoardCreateSpec.Section(), state.worldAt)
                     }
+                    ContextMenuRow("上传图片…", Icons.Outlined.Image, palette.text, tag = "board-ctx-upload-image") {
+                        onDismiss()
+                        onPickImagesAt(state.worldAt)
+                    }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = palette.border)
                     ContextMenuRow("全选", Icons.Outlined.SelectAll, palette.text, enabled = hasActiveItems) {
                         onDismiss()
@@ -110,20 +122,44 @@ fun BoardContextMenuSheet(
                     }
                 } else {
                     val one = if (selectedItems.size == 1) selectedItems.first() else null
-                    val oneType = one?.let { itemContentObj(it).s("type") }.orEmpty()
+                    val oneContent = one?.let(::itemContentObj)
+                    val oneType = oneContent?.s("type").orEmpty()
+                    val oneKind = oneContent?.s("kind").orEmpty()
                     val locked = selectedItems.isNotEmpty() && selectedItems.all(::itemLocked)
-                    val lookPop = b3LookPopFor(selectedItems)
+                    val lookPop = boardLookPopFor(selectedItems)
 
-                    if (one != null && oneType in setOf("note", "text", "todo", "section") && !locked) {
-                        ContextMenuRow("编辑", Icons.Outlined.Edit, palette.text) {
+                    if (one != null && oneType in setOf("note", "text", "todo", "gallery", "section") && !locked) {
+                        ContextMenuRow(
+                            label = if (oneType == "gallery") "调整显示" else "编辑",
+                            icon = Icons.Outlined.Edit,
+                            color = palette.text,
+                        ) {
                             onDismiss()
                             onEdit(one)
+                        }
+                    }
+                    if (one != null && oneType == "gallery" && !locked) {
+                        ContextMenuRow("添加图片", Icons.Outlined.AddPhotoAlternate, palette.text, tag = "board-ctx-gallery-add") {
+                            onDismiss()
+                            onGalleryAdd(one)
+                        }
+                    }
+                    if (one != null && oneType == "widget" && oneKind !in setOf("clock", "countdown") && oneKind in WIDGET_OPEN_LABELS) {
+                        ContextMenuRow("打开", Icons.Outlined.OpenInNew, palette.text) {
+                            onDismiss()
+                            onOpenTarget(one)
                         }
                     }
                     if (lookPop != null) {
                         ContextMenuRow("外观与样式…", Icons.Outlined.Palette, palette.text) {
                             onDismiss()
                             onOpenLookPop(lookPop)
+                        }
+                    }
+                    if (one != null && oneType == "image" && oneContent?.s("assetId")?.isNotEmpty() == true) {
+                        ContextMenuRow("收藏到我的表情", Icons.Outlined.FavoriteBorder, palette.text, tag = "board-ctx-save-sticker") {
+                            onDismiss()
+                            onSaveSticker(one)
                         }
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = palette.border)
@@ -212,12 +248,14 @@ private fun ContextMenuRow(
     icon: ImageVector?,
     color: Color,
     enabled: Boolean = true,
+    tag: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(if (tag != null) Modifier.semantics { testTag = tag } else Modifier)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),

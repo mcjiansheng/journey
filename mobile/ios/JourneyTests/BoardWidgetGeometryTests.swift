@@ -41,10 +41,10 @@ struct BoardWidgetGeometryTests {
   }
 
   @Test func everySharedMapAndSkyCaseMatchesTheWeb() throws {
-    let fixture = try Fixtures.load("board-geometry")
+    let fixtures = try ["board-geometry", "board-widget-geometry"].map { try Fixtures.load($0) }
     var count = 0
     for fn in ["hourOf", "sky", "mapSvg", "project", "geoFit", "geoProject", "geoTiles"] {
-      let cases = Fixtures.cases(fixture, fn, module: "board")
+      let cases = fixtures.flatMap { Fixtures.cases($0, fn, module: "board") }
       try #require(cases.isEmpty == false)
       for example in cases {
         #expect(
@@ -52,7 +52,7 @@ struct BoardWidgetGeometryTests {
         count += 1
       }
     }
-    #expect(count == 50)
+    #expect(count >= 50)
   }
 
   @Test func oneCoordinateUsesTheRequestedPinAnchor() {

@@ -110,6 +110,9 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     var page by mutableStateOf("行程")
     var highlightedActivity by mutableStateOf<String?>(null)
     var selectedDay by mutableStateOf<String?>(null)
+    var focusedFavoriteId by mutableStateOf<String?>(null)
+    var staticMapAvailable by mutableStateOf(false)
+        private set
     var pending by mutableStateOf<List<JSONObject>>(emptyList())
         private set
 
@@ -233,7 +236,15 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         prefs.edit().putString("lastUser", user!!.s("id")).commit()
     }
 
+    private suspend fun refreshConfig() {
+        runCatching {
+            val cfg = api.request("/api/config")
+            staticMapAvailable = cfg.optBoolean("staticMap", false)
+        }
+    }
+
     private suspend fun restore() {
+        refreshConfig()
         try {
             installSession(api.request("/api/session"))
             refreshTrips()
@@ -292,6 +303,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         installSession(
             api.request(if (register) "/api/auth/register" else "/api/auth/login", "POST", body)
         )
+        refreshConfig()
         persist()
         refreshTrips()
         acquireClock()
@@ -869,6 +881,28 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
 
     suspend fun profile(name: String, prefs: JSONObject) {
         user = api.request("/api/me", "PATCH", obj("displayName" to name, "preferences" to prefs))
+        persist()
+    }
+
+    fun accountStickers(): List<JSONObject> =
+        user?.optJSONObject("preferences")?.optJSONArray("stickers")?.rows().orEmpty()
+
+    fun updateLocalStickers(next: List<JSONObject>) {
+        val current = user ?: return
+        val nextUser = current.copyJson()
+        val prefs = (current.optJSONObject("preferences")?.copyJson() ?: JSONObject())
+        prefs.put("stickers", JSONArray(next))
+        nextUser.put("preferences", prefs)
+        user = nextUser
+        runCatching { persist() }
+    }
+
+    suspend fun refreshUserProfile() {
+        val s = api.request("/api/session")
+        val nextCsrf = s.s("csrfToken")
+        if (nextCsrf.isNotEmpty()) api.csrf = nextCsrf
+        val nextUser = s.optJSONObject("user") ?: return
+        user = nextUser
         persist()
     }
 

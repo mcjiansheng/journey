@@ -328,6 +328,19 @@ class SharedFixturesTest {
             assertTrue("ratioValue ${c.args}", Fixtures.same(c.result, ratioValue(r)))
         }
 
+        val ratioNumberCases = Fixtures.cases(boardGeo, "ratioNumber", "board-geometry")
+        assertTrue(ratioNumberCases.isNotEmpty())
+        for (c in ratioNumberCases) {
+            val r = if (c.args.length() == 0 || c.args.isNull(0)) "1:1" else c.args.optString(0)
+            assertTrue("ratioNumber ${c.args}", Fixtures.same(c.result, ratioNumber(r)))
+        }
+
+        val snapRatioCases = Fixtures.cases(boardGeo, "snapRatio", "board-geometry")
+        assertTrue(snapRatioCases.isNotEmpty())
+        for (c in snapRatioCases) {
+            assertEquals("snapRatio ${c.args}", c.result, snapRatio(c.args.getDouble(0)))
+        }
+
         val gallerySizeCases = Fixtures.cases(boardGeo, "galleryFrameSize", "board")
         assertTrue(gallerySizeCases.isNotEmpty())
         for (c in gallerySizeCases) {
@@ -341,6 +354,94 @@ class SharedFixturesTest {
         assertTrue(rotationCases.isNotEmpty())
         for (c in rotationCases) {
             assertTrue("itemRotation ${c.args}", Fixtures.same(c.result, itemRotation(c.args.optJSONObject(0))))
+        }
+
+        fun toRectArg(obj: JSONObject) =
+            BoardRect(obj.getDouble("x"), obj.getDouble("y"), obj.getDouble("w"), obj.getDouble("h"))
+
+        fun toPairsArg(arr: JSONArray): List<Pair<Double, Double>> =
+            (0 until arr.length()).map { idx ->
+                val p = arr.getJSONArray(idx)
+                p.getDouble(0) to p.getDouble(1)
+            }
+
+        fun pairsResultJson(pts: List<Pair<Double, Double>>) =
+            JSONArray(pts.map { p -> JSONArray(listOf(p.first, p.second)) })
+
+        val projectCases = Fixtures.cases(boardGeo, "project", "board")
+        assertEquals(5, projectCases.size)
+        for (c in projectCases) {
+            val actual = pairsResultJson(project(toPairsArg(c.args.getJSONArray(0)), toRectArg(c.args.getJSONObject(1))))
+            assertTrue("project ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val hourOfCases = Fixtures.cases(boardGeo, "hourOf", "board")
+        assertEquals(9, hourOfCases.size)
+        for (c in hourOfCases) {
+            assertTrue("hourOf ${c.args}", Fixtures.same(c.result, hourOf(c.args.optJSONObject(0))))
+        }
+
+        val skyCases = Fixtures.cases(boardGeo, "sky", "board")
+        assertEquals(12, skyCases.size)
+        for (c in skyCases) {
+            val h = if (c.args.isNull(0)) null else (c.args.opt(0) as? Number)?.toDouble()
+            assertTrue("sky ${c.args}", Fixtures.same(c.result, sky(h)))
+        }
+
+        val mapSvgCases = Fixtures.cases(boardGeo, "mapSvg", "board")
+        assertEquals(3, mapSvgCases.size)
+        for (c in mapSvgCases) {
+            val actual = mapSvg(c.args.optString(0), c.args.getDouble(1), c.args.getDouble(2))
+            assertEquals("mapSvg ${c.args}", c.result, actual)
+        }
+
+        val geoFitCases = Fixtures.cases(boardGeo, "geoFit", "board")
+        assertEquals(6, geoFitCases.size)
+        for (c in geoFitCases) {
+            val opts = c.args.optJSONObject(4)
+            val maxZoom = opts?.optInt("maxZoom", 17) ?: 17
+            val singleZoom = opts?.optInt("singleZoom", 15) ?: 15
+            val v = geoFit(
+                toPairsArg(c.args.getJSONArray(0)),
+                toRectArg(c.args.getJSONObject(1)),
+                c.args.getDouble(2),
+                c.args.getDouble(3),
+                maxZoom,
+                singleZoom,
+            )
+            val actual = v?.let { obj("lng" to it.lng, "lat" to it.lat, "zoom" to it.zoom) }
+            assertTrue("geoFit ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val geoProjectCases = Fixtures.cases(boardGeo, "geoProject", "board")
+        assertEquals(2, geoProjectCases.size)
+        for (c in geoProjectCases) {
+            val v = c.args.getJSONObject(1)
+            val view = GeoView(v.getDouble("lng"), v.getDouble("lat"), v.getInt("zoom"))
+            val actual = pairsResultJson(
+                geoProject(
+                    toPairsArg(c.args.getJSONArray(0)),
+                    view,
+                    c.args.getDouble(2),
+                    c.args.getDouble(3),
+                )
+            )
+            assertTrue("geoProject ${c.args}", Fixtures.same(c.result, actual))
+        }
+
+        val geoTilesCases = Fixtures.cases(boardGeo, "geoTiles", "board")
+        assertEquals(3, geoTilesCases.size)
+        for (c in geoTilesCases) {
+            val v = c.args.getJSONObject(0)
+            val view = GeoView(v.getDouble("lng"), v.getDouble("lat"), v.getInt("zoom"))
+            val opts = c.args.optJSONObject(3)
+            val maxZoom = opts?.optInt("maxZoom", 18) ?: 18
+            val actual = JSONArray(
+                geoTiles(view, c.args.getDouble(1), c.args.getDouble(2), maxZoom).map { t ->
+                    obj("x" to t.x, "y" to t.y, "z" to t.z, "left" to t.left, "top" to t.top, "size" to t.size)
+                }
+            )
+            assertTrue("geoTiles ${c.args}", Fixtures.same(c.result, actual))
         }
     }
 
@@ -382,6 +483,8 @@ class SharedFixturesTest {
 
         assertEquals(constants.getDouble("WIDGET_SCALE_MIN"), WIDGET_SCALE_MIN, 1e-9)
         assertEquals(constants.getDouble("WIDGET_SCALE_MAX"), WIDGET_SCALE_MAX, 1e-9)
+        assertEquals(constants.getString("UNSORTED_KEY"), UNSORTED_KEY)
+
         val scaleCases = Fixtures.cases(boardWidgets, "widgetScale")
         assertEquals(30, scaleCases.size)
         for (c in scaleCases) {
@@ -390,6 +493,78 @@ class SharedFixturesTest {
                 (c.result as Number).toDouble(),
                 widgetScale(c.args.optJSONObject(0)),
                 1e-9,
+            )
+        }
+
+        val edgeHandleCases = Fixtures.cases(boardWidgets, "widgetEdgeHandles")
+        assertEquals(30, edgeHandleCases.size)
+        for (c in edgeHandleCases) {
+            assertTrue(
+                "widgetEdgeHandles ${c.args}",
+                Fixtures.same(c.result, JSONArray(widgetEdgeHandles(c.args.optJSONObject(0)))),
+            )
+        }
+
+        val depCases = Fixtures.cases(boardWidgets, "widgetDeps")
+        assertEquals(30, depCases.size)
+        for (c in depCases) {
+            val snapshot = if (c.args.isNull(0)) null else c.args.optJSONObject(0)
+            assertEquals(
+                "widgetDeps ${c.args}",
+                c.result,
+                widgetDeps(snapshot, c.args.optJSONObject(1)),
+            )
+        }
+
+        val placeGroupCases = Fixtures.cases(boardWidgets, "placeGroups")
+        assertEquals(2, placeGroupCases.size)
+        for (c in placeGroupCases) {
+            val snapshot = if (c.args.isNull(0)) null else c.args.optJSONObject(0)
+            assertTrue(
+                "placeGroups ${c.args}",
+                Fixtures.same(c.result, JSONArray(placeGroups(snapshot))),
+            )
+        }
+
+        val markGroupNameCases = Fixtures.cases(boardWidgets, "markGroupName")
+        assertEquals(2, markGroupNameCases.size)
+        for (c in markGroupNameCases) {
+            assertEquals(
+                "markGroupName ${c.args}",
+                c.result,
+                markGroupName(c.args.optJSONObject(0)),
+            )
+        }
+
+        val pickSizeCases = Fixtures.cases(boardWidgets, "pickWidgetSize")
+        assertEquals(5, pickSizeCases.size)
+        for (c in pickSizeCases) {
+            val kind = if (c.args.isNull(0)) null else c.args.optString(0)
+            assertEquals(
+                "pickWidgetSize ${c.args}",
+                c.result,
+                pickWidgetSize(
+                    kind,
+                    c.args.getDouble(1),
+                    c.args.getDouble(2),
+                    c.args.optString(3),
+                    c.args.optString(4),
+                ),
+            )
+        }
+
+        val modelCases = Fixtures.cases(boardWidgets, "widgetModel")
+        assertEquals(88, modelCases.size)
+        for (c in modelCases) {
+            val snapshot = c.args.optJSONObject(0) ?: JSONObject()
+            val item = c.args.optJSONObject(1) ?: JSONObject()
+            val opts = c.args.optJSONObject(2)
+            val now = opts?.optLong("now", System.currentTimeMillis()) ?: System.currentTimeMillis()
+            val tz = if (opts == null || opts.isNull("deviceTimeZone")) null else opts.optString("deviceTimeZone")
+            val actual = widgetModel(snapshot, item, now, tz)
+            assertTrue(
+                "widgetModel ${item.optJSONObject("content")?.optString("kind")}/${item.optJSONObject("style")?.optString("size")} ${c.args}",
+                Fixtures.same(c.result, actual),
             )
         }
     }

@@ -338,5 +338,13 @@ class BoardEditTest {
         val todoContent = obj("type" to "todo", "title" to "清单", "items" to JSONArray("[{\"id\":\"1\",\"text\":\"买票\",\"done\":false}]"))
         val toggled = toggleTodoItem(todoContent, "1")
         assertTrue(toggled.a("items").getJSONObject(0).optBoolean("done"))
+
+        val img = item("img-1", "image")
+        val gal = item("gal-1", "gallery")
+        assertEquals("style", boardLookPopFor(listOf(img)))
+        assertEquals("style", boardLookPopFor(listOf(gal)))
+        assertEquals(7, framesFor(img)?.size)
+        assertEquals(4, framesFor(gal)?.size)
+        assertNull(boardLookPopFor(listOf(item("img-locked", "image", locked = true))))
     }
 }

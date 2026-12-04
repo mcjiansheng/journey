@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -295,6 +297,8 @@ fun BoardAssetImage(
     onManualPlay: () -> Unit,
     onOneShotComplete: () -> Unit,
     contentScale: ContentScale,
+    showPlayButton: Boolean = reducedMotion,
+    playButtonTag: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -412,11 +416,12 @@ fun BoardAssetImage(
             ) {
                 Text("GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
-            if (reducedMotion) {
+            if (reducedMotion && showPlayButton) {
                 Box(
                     Modifier.size(36.dp)
                         .background(Color(0x99000000), CircleShape)
-                        .clickable(onClick = onManualPlay),
+                        .clickable(onClick = onManualPlay)
+                        .then(if (playButtonTag != null) Modifier.semantics { testTag = playButtonTag } else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(

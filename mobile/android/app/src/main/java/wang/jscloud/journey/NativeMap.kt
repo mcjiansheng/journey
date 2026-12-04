@@ -272,7 +272,15 @@ fun NativeMapScreen(s: JourneyStore, onActivity: (JSONObject) -> Unit) {
         }
     }
     val reducedMotion = LocalJourneyPalette.current.reducedMotion
-    LaunchedEffect(selected?.toString()) {
+    LaunchedEffect(s.focusedFavoriteId, favorites.size) {
+        val targetId = s.focusedFavoriteId ?: return@LaunchedEffect
+        val matched = s.objects("favorite").firstOrNull { it.s("id") == targetId && it.s("state") == "active" }
+        if (matched != null) {
+            selected = matched.o("payload").copyJson().put("_id", targetId)
+            s.focusedFavoriteId = null
+        }
+    }
+    LaunchedEffect(selected?.toString(), nativeMap) {
         selected?.let { p ->
             if (!p.isNull("lng") && !p.isNull("lat")) {
                 val ll = Coordinates.toWgs(p.optDouble("lng"), p.optDouble("lat"))

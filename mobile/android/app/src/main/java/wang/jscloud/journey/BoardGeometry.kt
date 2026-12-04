@@ -5,6 +5,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -33,13 +34,14 @@ val MIN_SIDE_H: Map<String, Double> =
 
 val CORNER_HANDLES = listOf("nw", "ne", "se", "sw")
 
-/** Side handles enabled in B3 (`gallery` edge ratio is B5, `widget` edge form is B7). */
+/** Side handles enabled in B3/B5 (`widget` edge form is B7). */
 val B3_SIDE_HANDLES: Map<String, List<String>> =
     mapOf(
         "text" to listOf("e", "w"),
         "note" to listOf("n", "e", "s", "w"),
         "todo" to listOf("n", "e", "s", "w"),
         "section" to listOf("n", "e", "s", "w"),
+        "gallery" to listOf("n", "e", "s", "w"),
     )
 
 val B3_STYLE_VARIANT_TYPES = setOf("note", "text", "emoji", "todo", "section")
@@ -599,4 +601,30 @@ fun scaled(
         h = boardJsRound(h),
         scale = if (type == "text") boardJsRound(scale * 1000.0) / 1000.0 else 1.0,
     )
+}
+
+val GALLERY_SNAP_RATIOS = listOf("1:2", "9:16", "3:4", "1:1", "4:3", "16:9", "2:1")
+
+/** Port of `ratioNumber` in `app/src/board-geometry.js`. */
+fun ratioNumber(ratio: String? = "1:1"): Double {
+    val parts = (ratio ?: "1:1").split(':')
+    if (parts.size < 2) return 1.0
+    val a = parts[0].toDoubleOrNull() ?: return 1.0
+    val b = parts[1].toDoubleOrNull() ?: return 1.0
+    return if (a > 0.0 && b > 0.0) a / b else 1.0
+}
+
+/** Port of `snapRatio` in `app/src/board-geometry.js`. */
+fun snapRatio(value: Double): String {
+    var best = "1:1"
+    var bestD = Double.POSITIVE_INFINITY
+    val target = ln(max(0.01, value))
+    for (r in GALLERY_SNAP_RATIOS) {
+        val d = abs(ln(ratioNumber(r)) - target)
+        if (d < bestD) {
+            bestD = d
+            best = r
+        }
+    }
+    return best
 }

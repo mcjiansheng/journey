@@ -638,29 +638,53 @@ function boardGeometryFixture() {
   b.call('itemRotation', { frame: {} });
   b.call('itemRotation', {});
 
-  // B7 map rendering and projection use these exact web outputs on both native clients.
-  for (const activity of [null, {}, {time: {}},
-    {time: {mode: 'precise', start: '09:30'}}, {time: {mode: 'precise', start: '23:59'}},
-    {time: {mode: 'flexible', period: 'morning'}}, {time: {mode: 'flexible', period: 'afternoon'}},
-    {time: {mode: 'flexible', period: 'evening'}}, {time: {mode: 'flexible', period: '上午'}}])
-    b.call('hourOf', activity);
-  for (const hour of [null, 0, 5, 6.5, 8, 9.5, 11, 12, 14, 15, 17, 18.5, 19.5, 20, 21, 23.9])
-    b.call('sky', hour);
-  for (const [seed, width, height] of [['place',168,168], ['route-day-1',352,168], ['places-star-amber',352,200], ['南京🎉',352,352]])
-    b.call('mapSvg', seed, width, height);
-  const mapBox = {x:182,y:26,w:146,h:116};
-  const mapPoints = [[118.8254,32.0418],[118.7969,32.0603],[118.783,32.048]];
-  for (const points of [[], [[118.8254,32.0418]], mapPoints, [[0,0],[0,0]], [[179,84],[-179,-84]]]) {
-    b.call('project', points, mapBox);
-    const view = b.call('geoFit', points, mapBox, 352,168);
-    if (view) {
-      b.call('geoProject', points, view,352,168);
-      b.call('geoTiles',view,352,168);
-    }
-  }
-  b.call('geoFit', [[118.8254,32.0418]], {x:84,y:67,w:0,h:0},168,168,{singleZoom:16});
-  b.call('geoFit', mapPoints, {x:26,y:40,w:300,h:140},352,200,{maxZoom:13});
-  b.call('geoTiles', {lng:179.99,lat:84,zoom:17},352,200,{maxZoom:17});
+  // Widget sky, sketch & Web Mercator helpers needed by B7.
+  const routeBox = { x: 182, y: 26, w: 146, h: 116 };
+  const routeStops = [
+    [120.1452, 30.2551],
+    [120.1446, 30.2532],
+    [120.1517, 30.2615],
+  ];
+  b.call('project', [], routeBox);
+  b.call('project', [[120.1517, 30.2615]], routeBox);
+  b.call('project', routeStops.slice(0, 2), routeBox);
+  b.call('project', routeStops, routeBox);
+  b.call('project', [[120.15, 30.25], [120.15, 30.25]], routeBox);
+
+  for (const act of [
+    null,
+    {},
+    { time: { mode: 'precise', start: '09:00' } },
+    { time: { mode: 'precise', start: '19:30' } },
+    { time: { mode: 'flexible', period: 'morning' } },
+    { time: { mode: 'flexible', period: 'afternoon' } },
+    { time: { mode: 'flexible', period: 'evening' } },
+    { time: { mode: 'flexible', period: '上午' } },
+    { time: { mode: 'flexible', period: 'anytime' } },
+  ])
+    b.call('hourOf', act);
+
+  for (const h of [null, undefined, 0, 4.9, 5, 7.5, 9.5, 12, 15, 18, 20, 22]) b.call('sky', h);
+
+  b.call('mapSvg', 'fav-1', 168, 168);
+  b.call('mapSvg', 'route-day-1', 352, 168);
+  b.call('mapSvg', 'places-circle-coral', 352, 200);
+
+  b.call('geoFit', [], routeBox, 352, 168);
+  const placeView = b.call('geoFit', [[120.1601, 30.2575]], { x: 84, y: 67, w: 0, h: 0 }, 168, 168, {
+    singleZoom: 16,
+  });
+  b.call('geoFit', [[120.1601, 30.2575]], { x: 84, y: 67, w: 0, h: 0 }, 168, 168);
+  const routeView = b.call('geoFit', routeStops, routeBox, 352, 168);
+  b.call('geoFit', [[116.397, 39.908], [139.767, 35.681]], { x: 26, y: 40, w: 300, h: 140 }, 352, 200);
+  b.call('geoFit', [[120.15, 30.25], [120.15, 30.25]], routeBox, 352, 168);
+
+  b.call('geoProject', [[120.1601, 30.2575]], placeView, 168, 168);
+  b.call('geoProject', routeStops, routeView, 352, 168);
+
+  b.call('geoTiles', placeView, 168, 168);
+  b.call('geoTiles', routeView, 352, 168);
+  b.call('geoTiles', { lng: 120.15, lat: 30.26, zoom: 18 }, 168, 168, { maxZoom: 18 });
 
   return {
     ...header(
@@ -694,6 +718,41 @@ function boardGeometryFixture() {
       ...g.cases.map((c) => ({ module: 'board-geometry', ...c })),
       ...tokenColorCases(),
     ],
+  };
+}
+
+// Additional projected extents, drawing seeds, and transition hours for widgets.
+function boardWidgetGeometryFixture() {
+  const { cases, call } = recorder(board, 'app/src/board.js');
+  for (const activity of [
+    { time: {} },
+    { time: { mode: 'precise', start: '09:30' } },
+    { time: { mode: 'precise', start: '23:59' } },
+  ])
+    call('hourOf', activity);
+  for (const hour of [6.5, 8, 11, 14, 17, 18.5, 19.5, 21, 23.9]) call('sky', hour);
+  call('mapSvg', 'place', 168, 168);
+  call('mapSvg', 'places-star-amber', 352, 200);
+  call('mapSvg', '南京🎉', 352, 352);
+
+  const box = { x: 182, y: 26, w: 146, h: 116 };
+  const route = [
+    [118.8254, 32.0418],
+    [118.7969, 32.0603],
+    [118.783, 32.048],
+  ];
+  for (const points of [[[118.8254, 32.0418]], route, [[0, 0], [0, 0]], [[179, 84], [-179, -84]]]) {
+    call('project', points, box);
+    const view = call('geoFit', points, box, 352, 168);
+    call('geoProject', points, view, 352, 168);
+    call('geoTiles', view, 352, 168);
+  }
+  call('geoFit', [[118.8254, 32.0418]], { x: 84, y: 67, w: 0, h: 0 }, 168, 168, { singleZoom: 16 });
+  call('geoFit', route, { x: 26, y: 40, w: 300, h: 140 }, 352, 200, { maxZoom: 13 });
+  call('geoTiles', { lng: 179.99, lat: 84, zoom: 17 }, 352, 200, { maxZoom: 17 });
+  return {
+    ...header(['app/src/board.js']),
+    cases: cases.map((example) => ({ module: 'board', ...example })),
   };
 }
 
@@ -1392,6 +1451,7 @@ function boardSyncFixture() {
 const files = {
   'rich-text.json': richTextFixture(),
   'board-geometry.json': boardGeometryFixture(),
+  'board-widget-geometry.json': boardWidgetGeometryFixture(),
   'board-widgets.json': boardWidgetsFixture(),
   'board-sync.json': boardSyncFixture(),
   'itinerary.json': itineraryFixture(),

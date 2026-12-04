@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
@@ -37,6 +38,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +53,19 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BoardStickerSheet(
+    snapshot: JSONObject? = null,
+    store: JourneyStore? = null,
+    tripId: String = "",
     recentEmoji: List<String>,
+    stickers: List<JSONObject> = emptyList(),
+    stickerUploading: Boolean = false,
+    onUploadSticker: () -> Unit = {},
+    onRemoveSticker: (String) -> Unit = {},
     onSelectSpec: (BoardCreateSpec) -> Unit,
     onDismiss: () -> Unit,
     designColors: DesignTokens.Colors,
@@ -63,10 +73,16 @@ fun BoardStickerSheet(
 ) {
     val context = LocalContext.current
     val catalog = remember(context) { loadEmojiCatalog(context) }
-    var tab by remember { mutableStateOf("note") }
+    var tab by remember { mutableStateOf("widget") }
     var query by remember { mutableStateOf("") }
     var activeGroup by remember(recentEmoji.isNotEmpty()) {
         mutableStateOf(if (recentEmoji.isNotEmpty()) "recent" else catalog.groups.firstOrNull()?.id ?: "smileys")
+    }
+
+    LaunchedEffect(tab) {
+        if (tab == "emoji" && store != null) {
+            runCatching { store.refreshUserProfile() }
+        }
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -86,18 +102,24 @@ fun BoardStickerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("贴纸与便签", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.text)
+                Text("贴纸与小组件", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.text)
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = palette.muted)
                 }
             }
 
             TabRow(
-                selectedTabIndex = if (tab == "note") 0 else 1,
+                selectedTabIndex = when (tab) { "widget" -> 0; "note" -> 1; else -> 2 },
                 containerColor = palette.page,
                 contentColor = palette.primary,
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)),
             ) {
+                Tab(
+                    selected = tab == "widget",
+                    onClick = { tab = "widget" },
+                    text = { Text("小组件") },
+                    modifier = Modifier.semantics { testTag = "board-panel-tab-widget" },
+                )
                 Tab(
                     selected = tab == "note",
                     onClick = { tab = "note" },
@@ -112,7 +134,19 @@ fun BoardStickerSheet(
                 )
             }
 
-            if (tab == "note") {
+            if (tab == "widget" && store != null) {
+                BoardWidgetLibraryTab(
+                    snapshot = snapshot,
+                    store = store,
+                    onSelectSpec = { spec ->
+                        onSelectSpec(spec)
+                        onDismiss()
+                    },
+                    designColors = designColors,
+                    palette = palette,
+                    dark = palette.dark,
+                )
+            } else if (tab == "note") {
                 Text("彩色便签", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.muted)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -213,6 +247,28 @@ fun BoardStickerSheet(
                 )
 
                 val trimmedQuery = query.trim()
+                if (trimmedQuery.isEmpty() && store != null) {
+                    Box(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState()),
+                    ) {
+                        BoardMyStickersSection(
+                            store = store,
+                            tripId = tripId,
+                            stickers = stickers,
+                            uploading = stickerUploading,
+                            onUploadSticker = onUploadSticker,
+                            onSelectSticker = { st ->
+                                onSelectSpec(BoardCreateSpec.Sticker(st))
+                                onDismiss()
+                            },
+                            onRemoveSticker = onRemoveSticker,
+                            palette = palette,
+                        )
+                    }
+                }
                 val shown =
                     remember(trimmedQuery, activeGroup, recentEmoji, catalog) {
                         if (trimmedQuery.isNotEmpty()) {
