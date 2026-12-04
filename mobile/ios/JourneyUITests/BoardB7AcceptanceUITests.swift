@@ -161,6 +161,31 @@ final class BoardB7AcceptanceUITests: XCTestCase {
     try context.write("native-actions.json", ["objectId": placeID, "startedAt": startedAt, "destination": "map", "schedule": "undated"])
   }
 
+  @MainActor func testMapOpensCleanlyFromTheTabAfterFollowingAWidget() throws {
+    let context = try Context()
+    let manifest = try context.read("manifest.json")
+    let ids = try XCTUnwrap(manifest["ids"] as? [String: String])
+    let placeID = try XCTUnwrap(ids["place"])
+    let app = try openBoard(context)
+    wait("board.zoom.fit", app).tap()
+    openActions(for: wait("board.item." + placeID, app), app: app)
+    wait("board.action.open", app).tap()
+    let details = app.navigationBars["地点"]
+    XCTAssertTrue(details.waitForExistence(timeout: 20))
+    details.buttons["完成"].tap()
+    wait("tab.board", app).tap()
+    _ = wait("board.stage", app)
+    wait("tab.map", app).tap()
+    XCTAssertTrue(app.navigationBars["地图"].waitForExistence(timeout: 20))
+    XCTAssertFalse(details.waitForExistence(timeout: 3), "Opening the map tab replayed the widget destination")
+
+    wait("tab.board", app).tap()
+    _ = wait("board.stage", app)
+    openActions(for: wait("board.item." + placeID, app), app: app)
+    wait("board.action.open", app).tap()
+    XCTAssertTrue(details.waitForExistence(timeout: 20))
+  }
+
   private func openActions(for item: XCUIElement, app: XCUIApplication) {
     guard !element("board.action.open", app).exists else { return }
     item.tap()

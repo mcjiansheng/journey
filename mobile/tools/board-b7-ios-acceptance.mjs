@@ -584,6 +584,7 @@ const uiModes = {
   'ui-native': 'testNativeWidgetsAppearOnWeb',
   'ui-receive': 'testWebWidgetsAppearOnNative',
   'ui-actions': 'testWidgetOpenResizeAndSchedule',
+  'ui-map-return': 'testMapOpensCleanlyFromTheTabAfterFollowingAWidget',
   'ui-capture': 'testCaptureWidgetComparison',
   'ui-voiceover': 'testVoiceOverCanAddWidget',
 };

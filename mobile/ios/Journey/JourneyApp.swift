@@ -520,6 +520,7 @@ struct WorkspaceView: View {
       if let activity = note.object as? JSON { focusedActivity = activity; focusedDayID = nil; tab = "itinerary" }
     }
     .onChange(of: tab) { _, value in
+      if value != "map" { focusedFavoriteID = nil }
       guard let id = store.selectedTrip else { return }
       var context = store.cache.contexts[id] ?? .object([:])
       context["page"] = .string(value)
