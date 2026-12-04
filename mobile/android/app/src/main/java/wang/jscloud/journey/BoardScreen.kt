@@ -366,10 +366,6 @@ fun BoardScreen(store: JourneyStore) {
         if (itemLocked(item)) return
         val content = itemContentObj(item)
         val type = content.s("type")
-        if (type == "note" && !isNotePlainEditable(content)) {
-            showToast(RICH_NOTE_BLOCKED_MESSAGE)
-            return
-        }
         if (type in setOf("note", "text", "todo", "section")) {
             menuJob?.cancel()
             actionsOpen = false
@@ -1135,6 +1131,13 @@ fun BoardScreen(store: JourneyStore) {
                                             onTodoToggle = { nextContent ->
                                                 applyPatches(listOf(itemId to obj("content" to nextContent)))
                                             },
+                                            onNoteChecklistToggle = { blockIdx ->
+                                                val latest = itemsById[itemId] ?: item
+                                                val nextContent = toggleNoteChecklistBlock(itemContentObj(latest), blockIdx)
+                                                if (nextContent != null) {
+                                                    applyPatches(listOf(itemId to obj("content" to nextContent)))
+                                                }
+                                            },
                                             onTextMeasure = { measured ->
                                                 val prev = measuredTextSizes[itemId]
                                                 if (prev == null || abs(prev.w - measured.w) > 0.5 || abs(prev.h - measured.h) > 0.5) {
@@ -1509,9 +1512,9 @@ fun BoardScreen(store: JourneyStore) {
         val editContent = itemContentObj(editingItem)
         when (editContent.s("type")) {
             "note" -> {
-                BoardNoteEditDialog(
+                BoardRichNoteEditDialog(
                     item = editingItem,
-                    onCommit = { text, html, tallerH ->
+                    onCommit = { text, html, fontSize, tallerH ->
                         editingId = null
                         val patch = JSONObject()
                         if (text != editContent.s("text") || html != editContent.s("html")) {
@@ -1520,12 +1523,18 @@ fun BoardScreen(store: JourneyStore) {
                                 put("html", html)
                             })
                         }
+                        val editStyle = itemStyleObj(editingItem)
+                        val initialFontSize = editStyle.s("fontSize").ifBlank { "m" }
+                        if (fontSize != initialFontSize) {
+                            patch.put("style", editStyle.copyJson().apply { put("fontSize", fontSize) })
+                        }
                         if (tallerH != null) {
                             patch.put("frame", itemBoardFrame(editingItem).copy(h = tallerH).toJson())
                         }
                         if (patch.length() > 0) applyPatches(listOf(editId to patch))
                     },
                     onDismiss = { editingId = null },
+                    designColors = designColors,
                     palette = palette,
                 )
             }

@@ -395,11 +395,47 @@ class SharedFixturesTest {
     }
 
     @Test
-    fun plainToRichTextMatchesTheWebClient() {
+    fun richTextAndRoundTripMatchTheWebClient() {
         val rt = Fixtures.load("rich-text.json")
-        val cases = Fixtures.cases(rt, "plainToRichText")
-        assertEquals(5, cases.size)
-        for (c in cases) {
+
+        val expectedColors = rt.getJSONArray("noteTextColors")
+        assertEquals(6, expectedColors.length())
+        assertEquals(expectedColors.length(), NOTE_TEXT_COLORS.size)
+        for (i in 0 until expectedColors.length()) {
+            val expected = expectedColors.getJSONObject(i)
+            val actual = NOTE_TEXT_COLORS[i]
+            assertEquals(expected.getString("id"), actual.id)
+            assertEquals(expected.getString("name"), actual.name)
+            assertEquals(expected.getString("value"), actual.value)
+        }
+
+        val sanitizeCases = Fixtures.cases(rt, "sanitizeRichText")
+        assertEquals(30, sanitizeCases.size)
+        for (c in sanitizeCases) {
+            val input = if (c.args.length() == 0 || c.args.isNull(0)) "" else c.args.getString(0)
+            val expected = c.result as String
+            assertEquals("sanitizeRichText $input", expected, sanitizeRichText(input))
+
+            // Native rich-text parse -> serialize round-trip must preserve sanitized whitelist and plain text
+            val roundTripped = serializeRichNoteHtml(parseRichNoteHtml(input))
+            assertEquals("roundTrip whitelist $input", roundTripped, sanitizeRichText(roundTripped))
+            assertEquals(
+                "roundTrip plain equivalence $input",
+                richTextToPlain(expected),
+                richTextToPlain(roundTripped),
+            )
+        }
+
+        val plainCases = Fixtures.cases(rt, "richTextToPlain")
+        assertEquals(30, plainCases.size)
+        for (c in plainCases) {
+            val input = if (c.args.length() == 0 || c.args.isNull(0)) "" else c.args.getString(0)
+            assertEquals("richTextToPlain $input", c.result, richTextToPlain(input))
+        }
+
+        val p2rCases = Fixtures.cases(rt, "plainToRichText")
+        assertEquals(5, p2rCases.size)
+        for (c in p2rCases) {
             val input = if (c.args.length() == 0 || c.args.isNull(0)) "" else c.args.getString(0)
             assertEquals("plainToRichText ${c.args}", c.result, plainToRichText(input))
         }

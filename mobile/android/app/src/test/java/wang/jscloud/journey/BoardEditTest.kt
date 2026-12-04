@@ -180,19 +180,6 @@ class BoardEditTest {
         assertEquals(0.5, zoomedIn.scale, 1e-6)
     }
 
-    @Test
-    fun noteTransitionRuleAllowsPlainAndBlocksRichHtml() {
-        assertTrue(isNotePlainEditable(obj("type" to "note", "text" to "abc")))
-        assertTrue(isNotePlainEditable(obj("type" to "note", "text" to "a\nb", "html" to "a<br>b")))
-        assertTrue(isNotePlainEditable(obj("type" to "note", "text" to "a\nb", "html" to "<div>a</div><div><br></div>")))
-        assertTrue(isNotePlainEditable(obj("type" to "note", "text" to "<标签>", "html" to "&lt;标签&gt;")))
-
-        assertFalse(isNotePlainEditable(obj("type" to "note", "text" to "bold", "html" to "<b>bold</b>")))
-        assertFalse(isNotePlainEditable(obj("type" to "note", "text" to "red", "html" to "<span data-color=\"red\">red</span>")))
-        assertFalse(isNotePlainEditable(obj("type" to "note", "text" to "center", "html" to "<div data-align=\"center\">center</div>")))
-        assertFalse(isNotePlainEditable(obj("type" to "note", "text" to "item", "html" to "<ul data-list=\"check\"><li data-checked=\"true\">item</li></ul>")))
-    }
-
     // ---- Selection, Marquee, Section Members & Transform Patches ----
 
     @Test

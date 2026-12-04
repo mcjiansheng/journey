@@ -138,6 +138,7 @@ fun BoardItemView(
     selected: Boolean = false,
     marqueeActive: Boolean = false,
     onTodoToggle: ((JSONObject) -> Unit)? = null,
+    onNoteChecklistToggle: ((Int) -> Unit)? = null,
     onTextMeasure: ((BoardSize) -> Unit)? = null,
     a11yActions: List<CustomAccessibilityAction> = emptyList(),
     onA11yClick: (() -> Unit)? = null,
@@ -183,7 +184,18 @@ fun BoardItemView(
                 }
     ) {
         when (renderKind) {
-            BoardItemRenderKind.NOTE -> NoteItemView(f, content, style, designColors, palette)
+            BoardItemRenderKind.NOTE ->
+                NoteItemView(
+                    itemId = id,
+                    f = f,
+                    content = content,
+                    style = style,
+                    designColors = designColors,
+                    palette = palette,
+                    locked = locked,
+                    marqueeActive = marqueeActive,
+                    onChecklistToggle = onNoteChecklistToggle,
+                )
             BoardItemRenderKind.TEXT -> {
                 val textScale = (itemFrameObj(item)?.d("scale", 1.0) ?: 1.0).toFloat().coerceAtLeast(0.1f)
                 TextItemView(f, textScale, content, style, designColors, palette, onTextMeasure)
@@ -242,11 +254,15 @@ fun BoardItemView(
 
 @Composable
 private fun NoteItemView(
+    itemId: String,
     f: BoardRect,
     content: JSONObject,
     style: JSONObject,
     designColors: DesignTokens.Colors,
     palette: JourneyPalette,
+    locked: Boolean,
+    marqueeActive: Boolean,
+    onChecklistToggle: ((Int) -> Unit)?,
 ) {
     val variant = style.s("variant").ifBlank { "plain" }
     val isKraft = variant == "kraft"
@@ -254,12 +270,7 @@ private fun NoteItemView(
         if (isKraft) BOARD_KRAFT_BG
         else resolveNoteCardColor(style.s("color").ifBlank { null }, designColors)
     val ink = if (isKraft) BOARD_KRAFT_INK else palette.text
-    val fontSizeSp =
-        when (style.s("fontSize")) {
-            "s" -> 13f
-            "l" -> 21f
-            else -> 16f
-        }
+    val fontSizeSp = noteFontSizeSp(style.s("fontSize"))
     val shape =
         when (variant) {
             "kraft" -> RoundedCornerShape(3.dp)
@@ -267,7 +278,6 @@ private fun NoteItemView(
             "torn" -> TornNoteShape
             else -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
         }
-    val text = content.s("text")
     val topPad = if (variant == "tape") 24.dp else 16.dp
     val bottomPad = if (variant == "torn") 22.dp else 16.dp
 
@@ -332,12 +342,15 @@ private fun NoteItemView(
                 }
             }
 
-            Text(
-                text = text.ifEmpty { "写点什么" },
-                color = if (text.isEmpty()) ink.copy(alpha = 0.45f) else ink,
-                fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp * 1.45f).sp,
-                overflow = TextOverflow.Clip,
+            RichNoteContentView(
+                itemId = itemId,
+                content = content,
+                style = style,
+                defaultInk = ink,
+                designColors = designColors,
+                locked = locked,
+                marqueeActive = marqueeActive,
+                onChecklistToggle = onChecklistToggle,
                 modifier =
                     Modifier.fillMaxSize()
                         .padding(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad),
