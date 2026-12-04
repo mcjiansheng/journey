@@ -2,6 +2,7 @@ package wang.jscloud.journey
 
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -627,4 +628,87 @@ fun snapRatio(value: Double): String {
         }
     }
     return best
+}
+
+data class FinalizedStroke(
+    val frame: BoardFrame,
+    val points: List<Pair<Double, Double>>,
+)
+
+/** Port of `simplify` in `app/src/board.js`. */
+fun simplify(
+    points: List<Pair<Double, Double>>,
+    epsilon: Double = 1.5,
+): List<Pair<Double, Double>> {
+    if (points.size < 3) return points.toList()
+    var maxDist = 0.0
+    var index = 0
+    val start = points.first()
+    val end = points.last()
+    val dx = end.first - start.first
+    val dy = end.second - start.second
+    val rawLen = hypot(dx, dy)
+    val len = if (rawLen == 0.0) 1.0 else rawLen
+
+    for (i in 1 until points.size - 1) {
+        val pt = points[i]
+        val dist = abs(dy * pt.first - dx * pt.second + end.first * start.second - end.second * start.first) / len
+        if (dist > maxDist) {
+            maxDist = dist
+            index = i
+        }
+    }
+
+    if (maxDist > epsilon) {
+        val left = simplify(points.subList(0, index + 1), epsilon)
+        val right = simplify(points.subList(index, points.size), epsilon)
+        return left.dropLast(1) + right
+    }
+    return listOf(start, end)
+}
+
+/** Port of `finalizeStroke` in `app/src/board-geometry.js`. */
+fun finalizeStroke(
+    points: List<Pair<Double, Double>>,
+    simplifyFn: (List<Pair<Double, Double>>, Double) -> List<Pair<Double, Double>> = ::simplify,
+    limit: Int = 1000,
+): FinalizedStroke {
+    var eps = 0.35
+    var pts = simplifyFn(points, eps)
+    while (pts.size > limit && eps < 8.0) {
+        eps *= 1.6
+        pts = simplifyFn(points, eps)
+    }
+    if (pts.size > limit) {
+        val step = ceil(pts.size.toDouble() / limit.toDouble()).toInt().coerceAtLeast(1)
+        pts = pts.filterIndexed { i, _ -> i % step == 0 }
+    }
+    if (pts.isEmpty()) {
+        return FinalizedStroke(
+            frame = BoardFrame(x = 0.0, y = 0.0, w = 20.0, h = 20.0, rotation = 0.0, scale = 1.0),
+            points = emptyList(),
+        )
+    }
+    var minX = Double.POSITIVE_INFINITY
+    var minY = Double.POSITIVE_INFINITY
+    var maxX = Double.NEGATIVE_INFINITY
+    var maxY = Double.NEGATIVE_INFINITY
+    for ((px, py) in pts) {
+        if (px < minX) minX = px
+        if (py < minY) minY = py
+        if (px > maxX) maxX = px
+        if (py > maxY) maxY = py
+    }
+    val x = floor(minX)
+    val y = floor(minY)
+    val w = max(20.0, ceil(maxX - x))
+    val h = max(20.0, ceil(maxY - y))
+    val relPoints =
+        pts.map { (px, py) ->
+            (boardJsRound((px - x) * 100.0) / 100.0) to (boardJsRound((py - y) * 100.0) / 100.0)
+        }
+    return FinalizedStroke(
+        frame = BoardFrame(x = x, y = y, w = w, h = h, rotation = 0.0, scale = 1.0),
+        points = relPoints,
+    )
 }

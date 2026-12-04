@@ -190,6 +190,13 @@ fun BoardItemView(
                         val ratio = style.s("ratio").ifBlank { "4:3" }
                         val cnt = content.a("images").length()
                         stateDescription = "图库:${cnt}张,$ratio,$fs"
+                    } else if (renderKind == BoardItemRenderKind.STROKE) {
+                        val strokeTool =
+                            if (content.s("tool") == "highlighter" || style.s("tool") == "highlighter") "highlighter"
+                            else "pen"
+                        val strokeColor = style.s("color").ifBlank { if (strokeTool == "highlighter") "yellow" else "default" }
+                        val strokeSz = style.optInt("size", if (strokeTool == "highlighter") 16 else 4)
+                        stateDescription = "笔迹:$strokeTool,$strokeColor,$strokeSz"
                     }
                     if (a11yActions.isNotEmpty()) {
                         customActions = a11yActions
@@ -252,6 +259,7 @@ fun BoardItemView(
                     showGifPlayButton = id in eligibleGifIds,
                     reducedMotion = reducedMotion,
                     index = galleryIndex,
+                    marqueeActive = marqueeActive,
                     onIndexChange = onGalleryIndexChange,
                     onAddImages = onGalleryAddImages,
                     onManualPlayGif = { onManualPlayGif(id) },
@@ -752,6 +760,7 @@ private fun GalleryItemView(
     showGifPlayButton: Boolean,
     reducedMotion: Boolean,
     index: Int,
+    marqueeActive: Boolean = false,
     onIndexChange: (Int) -> Unit,
     onAddImages: () -> Unit,
     onManualPlayGif: () -> Unit,
@@ -801,7 +810,7 @@ private fun GalleryItemView(
                             .padding(10.dp)
                             .border(1.5.dp, palette.border, RoundedCornerShape(10.dp))
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onAddImages)
+                            .clickable(enabled = !marqueeActive, onClick = onAddImages)
                             .semantics {
                                 testTag = "board-gallery-empty-add-$itemId"
                                 contentDescription = "添加图片"
@@ -870,7 +879,7 @@ private fun GalleryItemView(
                             Modifier.align(Alignment.CenterStart)
                                 .padding(start = 10.dp)
                                 .size(28.dp)
-                                .clickable { onIndexChange((safeIndex - 1 + count) % count) }
+                                .clickable(enabled = !marqueeActive) { onIndexChange((safeIndex - 1 + count) % count) }
                                 .semantics { testTag = "board-gallery-prev-$itemId" },
                         shape = CircleShape,
                         color = designColors.surface.copy(alpha = 0.85f),
@@ -885,7 +894,7 @@ private fun GalleryItemView(
                             Modifier.align(Alignment.CenterEnd)
                                 .padding(end = 10.dp)
                                 .size(28.dp)
-                                .clickable { onIndexChange((safeIndex + 1) % count) }
+                                .clickable(enabled = !marqueeActive) { onIndexChange((safeIndex + 1) % count) }
                                 .semantics { testTag = "board-gallery-next-$itemId" },
                         shape = CircleShape,
                         color = designColors.surface.copy(alpha = 0.85f),
@@ -1183,7 +1192,6 @@ private fun StrokeItemView(
     val look = strokeLook(tool, style.s("color").ifBlank { null }, style.dNullable("size"))
     val color = resolveBoardTokenColor(look.stroke, designColors)
     val points = itemStrokePoints(content)
-    val commands = strokeCommands(points)
     val blendMode =
         if (tool == "highlighter") {
             if (dark) BlendMode.Screen else BlendMode.Multiply
@@ -1192,46 +1200,14 @@ private fun StrokeItemView(
         }
 
     Canvas(Modifier.fillMaxSize()) {
-        if (commands.isEmpty()) return@Canvas
-        val scale = density
-        val path = Path()
-        var curX = 0f
-        var curY = 0f
-        for (cmd in commands) {
-            when (cmd) {
-                is StrokeCommand.MoveTo -> {
-                    curX = cmd.x.toFloat() * scale
-                    curY = cmd.y.toFloat() * scale
-                    path.moveTo(curX, curY)
-                }
-                is StrokeCommand.RelLineTo -> {
-                    curX += cmd.dx.toFloat() * scale
-                    curY += cmd.dy.toFloat() * scale
-                    path.lineTo(curX, curY)
-                }
-                is StrokeCommand.LineTo -> {
-                    curX = cmd.x.toFloat() * scale
-                    curY = cmd.y.toFloat() * scale
-                    path.lineTo(curX, curY)
-                }
-                is StrokeCommand.QuadTo -> {
-                    curX = cmd.x.toFloat() * scale
-                    curY = cmd.y.toFloat() * scale
-                    path.quadraticTo(
-                        cmd.cx.toFloat() * scale,
-                        cmd.cy.toFloat() * scale,
-                        curX,
-                        curY,
-                    )
-                }
-            }
-        }
+        if (points.isEmpty()) return@Canvas
+        val path = buildStrokeCanvasPath(points, density)
         drawPath(
             path = path,
             color = color.copy(alpha = look.opacity.toFloat()),
             style =
                 Stroke(
-                    width = look.width.toFloat() * scale,
+                    width = look.width.toFloat() * density,
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round,
                 ),

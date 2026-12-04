@@ -71,6 +71,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -176,6 +177,12 @@ fun BoardScreen(store: JourneyStore) {
 
     // B3 editing & interaction state
     var tool by remember(tripId, boardId) { mutableStateOf(BoardTool.SELECT) }
+    var penColor by remember(tripId, boardId) { mutableStateOf("default") }
+    var penSize by remember(tripId, boardId) { mutableIntStateOf(4) }
+    var hlColor by remember(tripId, boardId) { mutableStateOf("yellow") }
+    var draftStroke by remember(tripId, boardId) { mutableStateOf<BoardDraftStroke?>(null) }
+    var eraserRing by remember(tripId, boardId) { mutableStateOf<BoardEraserRingState?>(null) }
+    var a11yStrokeSeq by remember(tripId, boardId) { mutableIntStateOf(0) }
     var selectedIds by remember(tripId, boardId) { mutableStateOf<Set<String>>(emptySet()) }
     var actionsOpen by remember(tripId, boardId) { mutableStateOf(false) }
     var actionsPop by remember(tripId, boardId) { mutableStateOf<String?>(null) }
@@ -917,6 +924,44 @@ fun BoardScreen(store: JourneyStore) {
         }
     }
 
+    fun commitStroke(
+        rawPoints: List<Pair<Double, Double>>,
+        strokeTool: String,
+        strokeColor: String,
+        strokeSize: Int,
+    ) {
+        val data = buildStrokeItemData(rawPoints, strokeTool, strokeColor, strokeSize, latestActiveItems)
+        if (data == null) {
+            draftStroke = null
+            return
+        }
+        panelOpen = false
+        actionsOpen = false
+        actionsPop = null
+        store.launch {
+            val created = runCatching { store.boardSync.addBoardItem(data) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                draftStroke = null
+                if (created != null) {
+                    history.push(BoardHistoryEntry.Add(listOf(created.s("id"))))
+                    historyVersion += 1
+                }
+            }
+        }
+    }
+
+    fun recordErasedStrokeHistory(ids: List<String>) {
+        if (ids.isEmpty()) return
+        history.push(BoardHistoryEntry.Delete(ids))
+        historyVersion += 1
+    }
+
+    fun eraseStrokeDirect(id: String) {
+        store.launch {
+            runCatching { store.boardSync.deleteBoardItem(id) }
+        }
+    }
+
     fun duplicateItems(list: List<JSONObject>) {
         if (list.isEmpty()) return
         val specs = duplicateSpecs(list, allActiveItems)
@@ -1115,9 +1160,15 @@ fun BoardScreen(store: JourneyStore) {
     val latestSnapOn by rememberUpdatedState(snapOn)
     val latestStageSize by rememberUpdatedState(stageSize)
     val latestTool by rememberUpdatedState(tool)
+    val latestPenColor by rememberUpdatedState(penColor)
+    val latestPenSize by rememberUpdatedState(penSize)
+    val latestHlColor by rememberUpdatedState(hlColor)
     val latestApplyPatches by rememberUpdatedState(::applyPatches)
     val latestOpenEditor by rememberUpdatedState(::openEditor)
     val latestCreateTextAt by rememberUpdatedState(::createTextAt)
+    val latestCommitStroke by rememberUpdatedState(::commitStroke)
+    val latestEraseStrokeDirect by rememberUpdatedState(::eraseStrokeDirect)
+    val latestRecordErasedHistory by rememberUpdatedState(::recordErasedStrokeHistory)
 
     fun startSingleHandleGesture(itemId: String, anchor: String) {
         val it = latestItemsById[itemId] ?: return
@@ -1435,7 +1486,50 @@ fun BoardScreen(store: JourneyStore) {
                 .onSizeChanged { sz ->
                     stageSize = BoardSize((sz.width / density).toDouble(), (sz.height / density).toDouble())
                 }
-                .semantics { testTag = "board-stage" }
+                .semantics {
+                    testTag = "board-stage"
+                    val stageActions = mutableListOf<CustomAccessibilityAction>()
+                    if (tool == BoardTool.PEN || tool == BoardTool.HIGHLIGHTER) {
+                        val isHl = tool == BoardTool.HIGHLIGHTER
+                        val actionLabel = if (isHl) "在画布中央用荧光笔画一笔" else "在画布中央用画笔画一笔"
+                        stageActions.add(
+                            CustomAccessibilityAction(actionLabel) {
+                                val centerWorld =
+                                    toWorld(
+                                        BoardPoint(stageSize.w / 2.0, stageSize.h / 2.0),
+                                        latestView,
+                                    )
+                                val pts = buildQuickA11yStrokePoints(centerWorld, latestView.k, a11yStrokeSeq)
+                                a11yStrokeSeq += 1
+                                commitStroke(
+                                    pts,
+                                    if (isHl) "highlighter" else "pen",
+                                    if (isHl) hlColor else penColor,
+                                    if (isHl) HL_WIDTH.toInt() else penSize,
+                                )
+                                true
+                            }
+                        )
+                    } else if (tool == BoardTool.ERASER) {
+                        stageActions.add(
+                            CustomAccessibilityAction("擦除最上层笔迹") {
+                                val target =
+                                    latestActiveItems.lastOrNull {
+                                        itemContentObj(it).s("type") == "stroke" && !itemLocked(it)
+                                    }
+                                if (target != null) {
+                                    deleteItems(listOf(target.s("id")), showDeleteToast = false, record = true)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        )
+                    }
+                    if (stageActions.isNotEmpty()) {
+                        customActions = stageActions
+                    }
+                }
     ) {
         Box(
             modifier =
@@ -1450,6 +1544,143 @@ fun BoardScreen(store: JourneyStore) {
                                 )
                             val startWorld = toWorld(startScreen, latestView)
                             val downTimeMs = SystemClock.uptimeMillis()
+
+                            if (latestTool == BoardTool.PEN || latestTool == BoardTool.HIGHLIGHTER) {
+                                val strokeTool = if (latestTool == BoardTool.HIGHLIGHTER) "highlighter" else "pen"
+                                val strokeColor = if (latestTool == BoardTool.HIGHLIGHTER) latestHlColor else latestPenColor
+                                val strokeSize = if (latestTool == BoardTool.HIGHLIGHTER) HL_WIDTH.toInt() else latestPenSize
+                                val drawPoints = mutableListOf(startWorld.x to startWorld.y)
+                                var multiTouch = false
+                                gestureActive = true
+                                draftStroke = BoardDraftStroke(strokeTool, strokeColor, strokeSize, drawPoints.toList())
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.size >= 2) {
+                                        multiTouch = true
+                                        draftStroke = null
+                                        drawPoints.clear()
+                                        gestureActive = false
+                                        initializedView = true
+                                        val c = event.calculateCentroid(useCurrent = false)
+                                        val pan = event.calculatePan()
+                                        val zoom = event.calculateZoom()
+                                        view =
+                                            applyTransformGesture(
+                                                view = latestView,
+                                                centroid = BoardPoint(c.x / density.toDouble(), c.y / density.toDouble()),
+                                                pan = BoardPoint(pan.x / density.toDouble(), pan.y / density.toDouble()),
+                                                zoomFactor = zoom.toDouble(),
+                                            )
+                                        event.changes.forEach { it.consume() }
+                                    } else if (pressed.isEmpty()) {
+                                        if (!multiTouch && drawPoints.size >= 2) {
+                                            latestCommitStroke(drawPoints.toList(), strokeTool, strokeColor, strokeSize)
+                                        } else {
+                                            draftStroke = null
+                                        }
+                                        gestureActive = false
+                                        break
+                                    } else if (!multiTouch) {
+                                        val p = pressed.first()
+                                        if (p.isConsumed) continue
+                                        p.historical.forEach { hist ->
+                                            val hpScreen =
+                                                BoardPoint(
+                                                    hist.position.x / density.toDouble(),
+                                                    hist.position.y / density.toDouble(),
+                                                )
+                                            val hpWorld = toWorld(hpScreen, latestView)
+                                            drawPoints.add(hpWorld.x to hpWorld.y)
+                                        }
+                                        val curScreen =
+                                            BoardPoint(
+                                                p.position.x / density.toDouble(),
+                                                p.position.y / density.toDouble(),
+                                            )
+                                        val curWorld = toWorld(curScreen, latestView)
+                                        drawPoints.add(curWorld.x to curWorld.y)
+                                        p.consume()
+                                        draftStroke = BoardDraftStroke(strokeTool, strokeColor, strokeSize, drawPoints.toList())
+                                    }
+                                }
+                                return@awaitEachGesture
+                            }
+
+                            if (latestTool == BoardTool.ERASER) {
+                                var multiTouch = false
+                                var lastWorld = startWorld
+                                val erasedIds = LinkedHashSet<String>()
+                                fun sweepSegment(from: BoardPoint, to: BoardPoint) {
+                                    val hits =
+                                        findErasedStrokeIds(
+                                            activeItems = latestActiveItems,
+                                            fromWorld = from,
+                                            toWorld = to,
+                                            viewK = latestView.k,
+                                            alreadyErased = erasedIds,
+                                        )
+                                    for (id in hits) {
+                                        erasedIds.add(id)
+                                        latestEraseStrokeDirect(id)
+                                    }
+                                }
+                                gestureActive = true
+                                eraserRing = BoardEraserRingState(startScreen.x, startScreen.y)
+                                sweepSegment(startWorld, startWorld)
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.size >= 2) {
+                                        multiTouch = true
+                                        eraserRing = null
+                                        gestureActive = false
+                                        initializedView = true
+                                        val c = event.calculateCentroid(useCurrent = false)
+                                        val pan = event.calculatePan()
+                                        val zoom = event.calculateZoom()
+                                        view =
+                                            applyTransformGesture(
+                                                view = latestView,
+                                                centroid = BoardPoint(c.x / density.toDouble(), c.y / density.toDouble()),
+                                                pan = BoardPoint(pan.x / density.toDouble(), pan.y / density.toDouble()),
+                                                zoomFactor = zoom.toDouble(),
+                                            )
+                                        event.changes.forEach { it.consume() }
+                                    } else if (pressed.isEmpty()) {
+                                        eraserRing = null
+                                        gestureActive = false
+                                        if (erasedIds.isNotEmpty()) {
+                                            latestRecordErasedHistory(erasedIds.toList())
+                                        }
+                                        break
+                                    } else if (!multiTouch) {
+                                        val p = pressed.first()
+                                        if (p.isConsumed) continue
+                                        p.historical.forEach { hist ->
+                                            val hpScreen =
+                                                BoardPoint(
+                                                    hist.position.x / density.toDouble(),
+                                                    hist.position.y / density.toDouble(),
+                                                )
+                                            val hpWorld = toWorld(hpScreen, latestView)
+                                            sweepSegment(lastWorld, hpWorld)
+                                            lastWorld = hpWorld
+                                        }
+                                        val curScreen =
+                                            BoardPoint(
+                                                p.position.x / density.toDouble(),
+                                                p.position.y / density.toDouble(),
+                                            )
+                                        val curWorld = toWorld(curScreen, latestView)
+                                        sweepSegment(lastWorld, curWorld)
+                                        lastWorld = curWorld
+                                        p.consume()
+                                        eraserRing = BoardEraserRingState(curScreen.x, curScreen.y)
+                                    }
+                                }
+                                return@awaitEachGesture
+                            }
 
                             if (latestTool == BoardTool.TEXT) {
                                 var moved = false
@@ -1800,7 +2031,7 @@ fun BoardScreen(store: JourneyStore) {
                                             },
                                             onGalleryAddImages = { launchGalleryPicker(targetItemId = itemId) },
                                             selected = itemId in selectedIds,
-                                            marqueeActive = tool == BoardTool.MARQUEE,
+                                            marqueeActive = tool != BoardTool.SELECT,
                                             onTodoToggle = { nextContent ->
                                                 applyPatches(listOf(itemId to obj("content" to nextContent)))
                                             },
@@ -1819,7 +2050,12 @@ fun BoardScreen(store: JourneyStore) {
                                             },
                                             a11yActions = buildA11yActions(item),
                                             onA11yClick = {
-                                                if (itemId in selectedIds) {
+                                                if (tool == BoardTool.ERASER &&
+                                                    itemContentObj(item).s("type") == "stroke" &&
+                                                    !itemLocked(item)
+                                                ) {
+                                                    deleteItems(listOf(itemId), showDeleteToast = false, record = true)
+                                                } else if (itemId in selectedIds) {
                                                     actionsPop = null
                                                     actionsOpen = !actionsOpen
                                                 } else {
@@ -1925,6 +2161,15 @@ fun BoardScreen(store: JourneyStore) {
                             }
                         }
                     }
+
+                    val activeDraft = draftStroke
+                    if (activeDraft != null) {
+                        BoardDraftStrokeLayer(
+                            draft = activeDraft,
+                            designColors = designColors,
+                            dark = palette.dark,
+                        )
+                    }
                 }
             }
         }
@@ -1943,7 +2188,7 @@ fun BoardScreen(store: JourneyStore) {
             groupAngleLabel = liveGroupAngleLabel,
             editingId = editingId,
             gestureActive = gestureActive,
-            handlesEnabled = tool != BoardTool.MARQUEE,
+            handlesEnabled = tool == BoardTool.SELECT,
             designColors = designColors,
             palette = palette,
             stageCoordsProvider = { stageCoords },
@@ -1953,6 +2198,14 @@ fun BoardScreen(store: JourneyStore) {
             onHandleDragEnd = { endHandleGesture() },
             onHandleDragCancel = { cancelHandleGesture() },
         )
+
+        val activeRing = eraserRing
+        if (activeRing != null && tool == BoardTool.ERASER) {
+            BoardEraserRingOverlay(
+                ring = activeRing,
+                palette = palette,
+            )
+        }
 
         if (loading && allActiveItems.isEmpty()) {
             CircularProgressIndicator(
@@ -2187,7 +2440,7 @@ fun BoardScreen(store: JourneyStore) {
             }
         }
 
-        // Bottom HUD: Zoom + Snap pill above Editing Toolbar
+        // Bottom HUD: Zoom + Snap pill, draw options pill, and Editing Toolbar
         Column(
             modifier =
                 Modifier.align(Alignment.BottomCenter)
@@ -2204,6 +2457,17 @@ fun BoardScreen(store: JourneyStore) {
                 onZoom100 = ::zoomTo100,
                 onToggleSnap = ::toggleSnap,
                 onFitContent = ::fitContent,
+                palette = palette,
+            )
+            BoardDrawOptionsPill(
+                activeTool = tool,
+                penColor = penColor,
+                penSize = penSize,
+                hlColor = hlColor,
+                onChangePenColor = { penColor = it },
+                onChangePenSize = { penSize = it },
+                onChangeHlColor = { hlColor = it },
+                designColors = designColors,
                 palette = palette,
             )
             BoardToolbar(
@@ -2227,6 +2491,9 @@ fun BoardScreen(store: JourneyStore) {
                 onUndo = ::performUndo,
                 onRedo = ::performRedo,
                 palette = palette,
+                penColor = penColor,
+                hlColor = hlColor,
+                designColors = designColors,
             )
         }
     }
