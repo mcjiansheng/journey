@@ -1,0 +1,1040 @@
+{
+  "$comment": "由 mobile/tools/generate-fixtures.mjs 从网页端代码生成，不要手改。网页端函数改动后重新运行该脚本。",
+  "sources": [
+    "app/src/board.js"
+  ],
+  "cases": [
+    {
+      "module": "board",
+      "fn": "hourOf",
+      "args": [
+        {
+          "time": {}
+        }
+      ],
+      "result": null
+    },
+    {
+      "module": "board",
+      "fn": "hourOf",
+      "args": [
+        {
+          "time": {
+            "mode": "precise",
+            "start": "09:30"
+          }
+        }
+      ],
+      "result": 9.5
+    },
+    {
+      "module": "board",
+      "fn": "hourOf",
+      "args": [
+        {
+          "time": {
+            "mode": "precise",
+            "start": "23:59"
+          }
+        }
+      ],
+      "result": 23.983333333333334
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        6.5
+      ],
+      "result": {
+        "a": "#a16748",
+        "b": "#6d5aa8",
+        "orb": "#fff1c9",
+        "c": "#ffb86b",
+        "x": 68.83333333333333,
+        "y": 24.43368569335938,
+        "night": false
+      }
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        8
+      ],
+      "result": {
+        "a": "#3a7ba4",
+        "b": "#2c6fbe",
+        "orb": "#fff6cf",
+        "c": "#ffcf5c",
+        "x": 71.33333333333333,
+        "y": 20,
+        "night": false
+      }
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        11
+      ],
+      "result": {
+        "a": "#3d92e2",
+        "b": "#1f5fb4",
+        "orb": "#fffbe0",
+        "c": "#5cc0ff",
+        "x": 76.33333333333333,
+        "y": 14.40889008453118,
+        "night": false
+      }
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        14
+      ],
+      "result": {
+        "a": "#2f7abc",
+        "b": "#9c6938",
+        "orb": "#ffe9a8",
+        "c": "#6fd0c0",
+        "x": 81.33333333333333,
+        "y": 15.607695154586736,
+        "night": false
+      }
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        17
+      ],
+      "result": {
+        "a": "#b45d40",
+        "b": "#5d438c",
+        "orb": "#ffd9a0",
+        "c": "#ff8a65",
+        "x": 86.33333333333333,
+        "y": 22.894171458769748,
+        "night": false
+      }
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        18.5
+      ],
+      "result": {
+        "a": "#b45d40",
+        "b": "#5d438c",
+        "orb": "#ffd9a0",
+        "c": "#ff8a65",
+        "x": 88,
+        "y": 26,
+        "night": false
+      }
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        19.5
+      ],
+      "result": {
+        "a": "#453f86",
+        "b": "#151a42",
+        "orb": "#eef0ff",
+        "c": "#b79cf0",
+        "x": 72,
+        "y": 26,
+        "night": true
+      }
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        21
+      ],
+      "result": {
+        "a": "#232a5c",
+        "b": "#0a0e24",
+        "orb": "#e8ecff",
+        "c": "#b79cf0",
+        "x": 74,
+        "y": 24,
+        "night": true
+      }
+    },
+    {
+      "module": "board",
+      "fn": "sky",
+      "args": [
+        23.9
+      ],
+      "result": {
+        "a": "#232a5c",
+        "b": "#0a0e24",
+        "orb": "#e8ecff",
+        "c": "#b79cf0",
+        "x": 74,
+        "y": 24,
+        "night": true
+      }
+    },
+    {
+      "module": "board",
+      "fn": "mapSvg",
+      "args": [
+        "place",
+        168,
+        168
+      ],
+      "result": "<svg class=\"map-bg\" viewBox=\"0 0 168 168\" preserveAspectRatio=\"xMidYMid slice\"><rect width=\"168\" height=\"168\" fill=\"var(--map-land)\"/><g transform=\"rotate(8.9 84 84)\"><rect x=\"175\" y=\"149\" width=\"61\" height=\"46\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"9\" y=\"74\" width=\"26\" height=\"38\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"178\" y=\"-1\" width=\"50\" height=\"25\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"68\" y=\"87\" width=\"40\" height=\"25\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"126\" y=\"143\" width=\"61\" height=\"32\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"33\" y=\"132\" width=\"29\" height=\"39\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"174\" y=\"19\" width=\"57\" height=\"24\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"148\" y=\"-4\" width=\"38\" height=\"37\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"21\" y=\"162\" width=\"63\" height=\"21\" rx=\"5\" fill=\"var(--map-block)\"/><path d=\"M100 27c20-14 44-6 50 12s-10 34-30 34-36-30-20-46Z\" fill=\"var(--map-park)\"/><path d=\"M-168 114c101-30 151 34 504-10\" stroke=\"var(--map-water)\" stroke-width=\"24\" fill=\"none\" stroke-linecap=\"round\"/><path d=\"M-168 -168L-172 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-129 -168L-138 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-95 -168L-89 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-65 -168L-63 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-29 -168L-26 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-4 -168L-14 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M25 -168L21 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M60 -168L54 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M85 -168L92 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M110 -168L111 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M134 -168L142 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M164 -168L168 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M204 -168L196 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M242 -168L247 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M277 -168L275 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M315 -168L316 336\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 -168L336 -176\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 -141L336 -145\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 -102L336 -98\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 -66L336 -66\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 -24L336 -29\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 9L336 11\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 38L336 44\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 72L336 63\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 99L336 105\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 139L336 149\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 173L336 167\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 215L336 220\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 243L336 242\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 281L336 288\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 313L336 323\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-168 79Q84 41 336 82\" stroke=\"var(--map-major)\" stroke-width=\"6\" fill=\"none\"/><path d=\"M68 -168Q46 84 94 336\" stroke=\"var(--map-major)\" stroke-width=\"6\" fill=\"none\"/></g></svg>"
+    },
+    {
+      "module": "board",
+      "fn": "mapSvg",
+      "args": [
+        "places-star-amber",
+        352,
+        200
+      ],
+      "result": "<svg class=\"map-bg\" viewBox=\"0 0 352 200\" preserveAspectRatio=\"xMidYMid slice\"><rect width=\"352\" height=\"200\" fill=\"var(--map-land)\"/><g transform=\"rotate(-11.2 176 100)\"><rect x=\"128\" y=\"121\" width=\"31\" height=\"26\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"113\" y=\"15\" width=\"42\" height=\"32\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"55\" y=\"31\" width=\"45\" height=\"40\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"150\" y=\"8\" width=\"44\" height=\"37\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"167\" y=\"143\" width=\"41\" height=\"30\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"149\" y=\"140\" width=\"34\" height=\"25\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"64\" y=\"88\" width=\"53\" height=\"30\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"162\" y=\"147\" width=\"51\" height=\"33\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"79\" y=\"32\" width=\"30\" height=\"34\" rx=\"5\" fill=\"var(--map-block)\"/><path d=\"M215 66c20-14 44-6 50 12s-10 34-30 34-36-30-20-46Z\" fill=\"var(--map-park)\"/><path d=\"M-352 161c211-30 317 34 1056-10\" stroke=\"var(--map-water)\" stroke-width=\"16\" fill=\"none\" stroke-linecap=\"round\"/><path d=\"M-352 -352L-345 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-317 -352L-321 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-290 -352L-282 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-259 -352L-256 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-234 -352L-231 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-206 -352L-206 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-176 -352L-169 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-148 -352L-153 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-116 -352L-119 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-90 -352L-82 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-58 -352L-60 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-34 -352L-33 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-6 -352L2 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M33 -352L24 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M71 -352L76 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M109 -352L108 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M144 -352L141 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M176 -352L176 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M215 -352L219 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M251 -352L243 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M280 -352L289 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M315 -352L318 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M351 -352L349 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M387 -352L397 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M421 -352L414 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M445 -352L437 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M470 -352L466 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M503 -352L505 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M537 -352L528 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M567 -352L570 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M595 -352L588 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M623 -352L615 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M652 -352L652 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M677 -352L668 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -352L704 -346\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -315L704 -321\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -275L704 -279\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -233L704 -242\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -198L704 -193\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -162L704 -166\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -129L704 -121\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -101L704 -91\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -72L704 -67\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -44L704 -53\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -14L704 -16\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 17L704 12\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 54L704 55\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 83L704 92\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 113L704 114\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 148L704 138\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 175L704 182\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 207L704 215\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 235L704 241\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 279L704 281\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 308L704 312\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 339L704 347\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 370L704 368\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 399L704 399\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 425L704 434\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 454L704 460\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 481L704 486\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 517L704 525\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 550L704 556\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 591L704 600\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 624L704 620\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 661L704 662\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 690L704 683\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 77Q176 24 704 96\" stroke=\"var(--map-major)\" stroke-width=\"6\" fill=\"none\"/><path d=\"M110 -352Q197 100 196 704\" stroke=\"var(--map-major)\" stroke-width=\"6\" fill=\"none\"/></g></svg>"
+    },
+    {
+      "module": "board",
+      "fn": "mapSvg",
+      "args": [
+        "南京🎉",
+        352,
+        352
+      ],
+      "result": "<svg class=\"map-bg\" viewBox=\"0 0 352 352\" preserveAspectRatio=\"xMidYMid slice\"><rect width=\"352\" height=\"352\" fill=\"var(--map-land)\"/><g transform=\"rotate(4.2 176 176)\"><rect x=\"246\" y=\"174\" width=\"54\" height=\"27\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"-29\" y=\"280\" width=\"57\" height=\"36\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"312\" y=\"295\" width=\"35\" height=\"46\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"119\" y=\"305\" width=\"52\" height=\"50\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"346\" y=\"212\" width=\"49\" height=\"24\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"14\" y=\"49\" width=\"41\" height=\"41\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"172\" y=\"208\" width=\"28\" height=\"33\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"240\" y=\"-15\" width=\"53\" height=\"51\" rx=\"5\" fill=\"var(--map-block)\"/><rect x=\"364\" y=\"118\" width=\"33\" height=\"33\" rx=\"5\" fill=\"var(--map-block)\"/><path d=\"M268 105c20-14 44-6 50 12s-10 34-30 34-36-30-20-46Z\" fill=\"var(--map-park)\"/><path d=\"M-352 272c211-30 317 34 1056-10\" stroke=\"var(--map-water)\" stroke-width=\"16\" fill=\"none\" stroke-linecap=\"round\"/><path d=\"M-352 -352L-357 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-317 -352L-320 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-279 -352L-270 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-246 -352L-245 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-206 -352L-206 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-167 -352L-171 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-129 -352L-128 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-103 -352L-112 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-72 -352L-66 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-47 -352L-37 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-16 -352L-26 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M22 -352L31 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M53 -352L59 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M84 -352L76 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M115 -352L112 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M142 -352L133 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M176 -352L186 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M212 -352L205 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M242 -352L238 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M269 -352L276 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M302 -352L294 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M329 -352L322 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M363 -352L372 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M398 -352L395 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M425 -352L426 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M449 -352L451 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M482 -352L476 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M510 -352L511 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M545 -352L541 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M583 -352L583 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M619 -352L616 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M650 -352L648 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M680 -352L686 704\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -352L704 -354\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -314L704 -307\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -284L704 -280\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -252L704 -254\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -222L704 -219\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -187L704 -185\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -159L704 -155\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -129L704 -127\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -86L704 -89\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -55L704 -55\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 -20L704 -22\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 20L704 15\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 47L704 54\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 84L704 82\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 123L704 124\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 161L704 168\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 189L704 195\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 223L704 223\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 258L704 256\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 288L704 298\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 328L704 335\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 356L704 350\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 391L704 389\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 418L704 410\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 452L704 458\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 495L704 489\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 529L704 537\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 559L704 560\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 590L704 585\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 631L704 627\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 665L704 671\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 700L704 706\" stroke=\"var(--map-road)\" stroke-width=\"3\"/><path d=\"M-352 114Q176 136 704 142\" stroke=\"var(--map-major)\" stroke-width=\"6\" fill=\"none\"/><path d=\"M104 -352Q170 176 222 704\" stroke=\"var(--map-major)\" stroke-width=\"6\" fill=\"none\"/></g></svg>"
+    },
+    {
+      "module": "board",
+      "fn": "project",
+      "args": [
+        [
+          [
+            118.8254,
+            32.0418
+          ]
+        ],
+        {
+          "x": 182,
+          "y": 26,
+          "w": 146,
+          "h": 116
+        }
+      ],
+      "result": [
+        [
+          255,
+          84
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoFit",
+      "args": [
+        [
+          [
+            118.8254,
+            32.0418
+          ]
+        ],
+        {
+          "x": 182,
+          "y": 26,
+          "w": 146,
+          "h": 116
+        },
+        352,
+        168
+      ],
+      "result": {
+        "lng": 118.82200968780518,
+        "lat": 32.04180000000001,
+        "zoom": 15
+      }
+    },
+    {
+      "module": "board",
+      "fn": "geoProject",
+      "args": [
+        [
+          [
+            118.8254,
+            32.0418
+          ]
+        ],
+        {
+          "lng": 118.82200968780518,
+          "lat": 32.04180000000001,
+          "zoom": 15
+        },
+        352,
+        168
+      ],
+      "result": [
+        [
+          255,
+          84
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoTiles",
+      "args": [
+        {
+          "lng": 118.82200968780518,
+          "lat": 32.04180000000001,
+          "zoom": 15
+        },
+        352,
+        168
+      ],
+      "result": [
+        {
+          "x": 54397,
+          "y": 26604,
+          "z": 16,
+          "left": -66,
+          "top": -13,
+          "size": 128
+        },
+        {
+          "x": 54398,
+          "y": 26604,
+          "z": 16,
+          "left": 62,
+          "top": -13,
+          "size": 128
+        },
+        {
+          "x": 54399,
+          "y": 26604,
+          "z": 16,
+          "left": 190,
+          "top": -13,
+          "size": 128
+        },
+        {
+          "x": 54400,
+          "y": 26604,
+          "z": 16,
+          "left": 318,
+          "top": -13,
+          "size": 128
+        },
+        {
+          "x": 54397,
+          "y": 26605,
+          "z": 16,
+          "left": -66,
+          "top": 115,
+          "size": 128
+        },
+        {
+          "x": 54398,
+          "y": 26605,
+          "z": 16,
+          "left": 62,
+          "top": 115,
+          "size": 128
+        },
+        {
+          "x": 54399,
+          "y": 26605,
+          "z": 16,
+          "left": 190,
+          "top": 115,
+          "size": 128
+        },
+        {
+          "x": 54400,
+          "y": 26605,
+          "z": 16,
+          "left": 318,
+          "top": 115,
+          "size": 128
+        }
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "project",
+      "args": [
+        [
+          [
+            118.8254,
+            32.0418
+          ],
+          [
+            118.7969,
+            32.0603
+          ],
+          [
+            118.783,
+            32.048
+          ]
+        ],
+        {
+          "x": 182,
+          "y": 26,
+          "w": 146,
+          "h": 116
+        }
+      ],
+      "result": [
+        [
+          328,
+          121.57902067434179
+        ],
+        [
+          229.86320754712787,
+          46.420979325687064
+        ],
+        [
+          182,
+          96.3909203304638
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoFit",
+      "args": [
+        [
+          [
+            118.8254,
+            32.0418
+          ],
+          [
+            118.7969,
+            32.0603
+          ],
+          [
+            118.783,
+            32.048
+          ]
+        ],
+        {
+          "x": 182,
+          "y": 26,
+          "w": 146,
+          "h": 116
+        },
+        352,
+        168
+      ],
+      "result": {
+        "lng": 118.77707750244144,
+        "lat": 32.05105046749907,
+        "zoom": 12
+      }
+    },
+    {
+      "module": "board",
+      "fn": "geoProject",
+      "args": [
+        [
+          [
+            118.8254,
+            32.0418
+          ],
+          [
+            118.7969,
+            32.0603
+          ],
+          [
+            118.783,
+            32.048
+          ]
+        ],
+        {
+          "lng": 118.77707750244144,
+          "lat": 32.05105046749907,
+          "zoom": 12
+        },
+        352,
+        168
+      ],
+      "result": [
+        [
+          316.749475555378,
+          115.78781666094437
+        ],
+        [
+          233.7372088887496,
+          52.21218333905563
+        ],
+        [
+          193.25052444438916,
+          94.48282002512133
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoTiles",
+      "args": [
+        {
+          "lng": 118.77707750244144,
+          "lat": 32.05105046749907,
+          "zoom": 12
+        },
+        352,
+        168
+      ],
+      "result": [
+        {
+          "x": 6797,
+          "y": 3324,
+          "z": 13,
+          "left": -59,
+          "top": -88,
+          "size": 128
+        },
+        {
+          "x": 6798,
+          "y": 3324,
+          "z": 13,
+          "left": 69,
+          "top": -88,
+          "size": 128
+        },
+        {
+          "x": 6799,
+          "y": 3324,
+          "z": 13,
+          "left": 197,
+          "top": -88,
+          "size": 128
+        },
+        {
+          "x": 6800,
+          "y": 3324,
+          "z": 13,
+          "left": 325,
+          "top": -88,
+          "size": 128
+        },
+        {
+          "x": 6797,
+          "y": 3325,
+          "z": 13,
+          "left": -59,
+          "top": 40,
+          "size": 128
+        },
+        {
+          "x": 6798,
+          "y": 3325,
+          "z": 13,
+          "left": 69,
+          "top": 40,
+          "size": 128
+        },
+        {
+          "x": 6799,
+          "y": 3325,
+          "z": 13,
+          "left": 197,
+          "top": 40,
+          "size": 128
+        },
+        {
+          "x": 6800,
+          "y": 3325,
+          "z": 13,
+          "left": 325,
+          "top": 40,
+          "size": 128
+        },
+        {
+          "x": 6797,
+          "y": 3326,
+          "z": 13,
+          "left": -59,
+          "top": 168,
+          "size": 128
+        },
+        {
+          "x": 6798,
+          "y": 3326,
+          "z": 13,
+          "left": 69,
+          "top": 168,
+          "size": 128
+        },
+        {
+          "x": 6799,
+          "y": 3326,
+          "z": 13,
+          "left": 197,
+          "top": 168,
+          "size": 128
+        },
+        {
+          "x": 6800,
+          "y": 3326,
+          "z": 13,
+          "left": 325,
+          "top": 168,
+          "size": 128
+        }
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "project",
+      "args": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        {
+          "x": 182,
+          "y": 26,
+          "w": 146,
+          "h": 116
+        }
+      ],
+      "result": [
+        [
+          255,
+          84
+        ],
+        [
+          255,
+          84
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoFit",
+      "args": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        {
+          "x": 182,
+          "y": 26,
+          "w": 146,
+          "h": 116
+        },
+        352,
+        168
+      ],
+      "result": {
+        "lng": -0.0033903121948242188,
+        "lat": 0,
+        "zoom": 15
+      }
+    },
+    {
+      "module": "board",
+      "fn": "geoProject",
+      "args": [
+        [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        {
+          "lng": -0.0033903121948242188,
+          "lat": 0,
+          "zoom": 15
+        },
+        352,
+        168
+      ],
+      "result": [
+        [
+          255,
+          84
+        ],
+        [
+          255,
+          84
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoTiles",
+      "args": [
+        {
+          "lng": -0.0033903121948242188,
+          "lat": 0,
+          "zoom": 15
+        },
+        352,
+        168
+      ],
+      "result": [
+        {
+          "x": 32766,
+          "y": 32767,
+          "z": 16,
+          "left": -1,
+          "top": -44,
+          "size": 128
+        },
+        {
+          "x": 32767,
+          "y": 32767,
+          "z": 16,
+          "left": 127,
+          "top": -44,
+          "size": 128
+        },
+        {
+          "x": 32768,
+          "y": 32767,
+          "z": 16,
+          "left": 255,
+          "top": -44,
+          "size": 128
+        },
+        {
+          "x": 32766,
+          "y": 32768,
+          "z": 16,
+          "left": -1,
+          "top": 84,
+          "size": 128
+        },
+        {
+          "x": 32767,
+          "y": 32768,
+          "z": 16,
+          "left": 127,
+          "top": 84,
+          "size": 128
+        },
+        {
+          "x": 32768,
+          "y": 32768,
+          "z": 16,
+          "left": 255,
+          "top": 84,
+          "size": 128
+        }
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "project",
+      "args": [
+        [
+          [
+            179,
+            84
+          ],
+          [
+            -179,
+            -84
+          ]
+        ],
+        {
+          "x": 182,
+          "y": 26,
+          "w": 146,
+          "h": 116
+        }
+      ],
+      "result": [
+        [
+          328,
+          49.74301675977654
+        ],
+        [
+          182,
+          118.25698324022346
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoFit",
+      "args": [
+        [
+          [
+            179,
+            84
+          ],
+          [
+            -179,
+            -84
+          ]
+        ],
+        {
+          "x": 182,
+          "y": 26,
+          "w": 146,
+          "h": 116
+        },
+        352,
+        168
+      ],
+      "result": {
+        "lng": -13.88671875,
+        "lat": 0,
+        "zoom": 3
+      }
+    },
+    {
+      "module": "board",
+      "fn": "geoProject",
+      "args": [
+        [
+          [
+            179,
+            84
+          ],
+          [
+            -179,
+            -84
+          ]
+        ],
+        {
+          "lng": -13.88671875,
+          "lat": 0,
+          "zoom": 3
+        },
+        352,
+        168
+      ],
+      "result": [
+        [
+          1273.3111111111111,
+          -877.1268479895641
+        ],
+        [
+          -763.3111111111111,
+          1045.126847989564
+        ]
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoTiles",
+      "args": [
+        {
+          "lng": -13.88671875,
+          "lat": 0,
+          "zoom": 3
+        },
+        352,
+        168
+      ],
+      "result": [
+        {
+          "x": 6,
+          "y": 7,
+          "z": 4,
+          "left": -1,
+          "top": -44,
+          "size": 128
+        },
+        {
+          "x": 7,
+          "y": 7,
+          "z": 4,
+          "left": 127,
+          "top": -44,
+          "size": 128
+        },
+        {
+          "x": 8,
+          "y": 7,
+          "z": 4,
+          "left": 255,
+          "top": -44,
+          "size": 128
+        },
+        {
+          "x": 6,
+          "y": 8,
+          "z": 4,
+          "left": -1,
+          "top": 84,
+          "size": 128
+        },
+        {
+          "x": 7,
+          "y": 8,
+          "z": 4,
+          "left": 127,
+          "top": 84,
+          "size": 128
+        },
+        {
+          "x": 8,
+          "y": 8,
+          "z": 4,
+          "left": 255,
+          "top": 84,
+          "size": 128
+        }
+      ]
+    },
+    {
+      "module": "board",
+      "fn": "geoFit",
+      "args": [
+        [
+          [
+            118.8254,
+            32.0418
+          ]
+        ],
+        {
+          "x": 84,
+          "y": 67,
+          "w": 0,
+          "h": 0
+        },
+        168,
+        168,
+        {
+          "singleZoom": 16
+        }
+      ],
+      "result": {
+        "lng": 118.8254,
+        "lat": 32.0414907892389,
+        "zoom": 16
+      }
+    },
+    {
+      "module": "board",
+      "fn": "geoFit",
+      "args": [
+        [
+          [
+            118.8254,
+            32.0418
+          ],
+          [
+            118.7969,
+            32.0603
+          ],
+          [
+            118.783,
+            32.048
+          ]
+        ],
+        {
+          "x": 26,
+          "y": 40,
+          "w": 300,
+          "h": 140
+        },
+        352,
+        200,
+        {
+          "maxZoom": 13
+        }
+      ],
+      "result": {
+        "lng": 118.80420000000004,
+        "lat": 32.05250541588199,
+        "zoom": 13
+      }
+    },
+    {
+      "module": "board",
+      "fn": "geoTiles",
+      "args": [
+        {
+          "lng": 179.99,
+          "lat": 84,
+          "zoom": 17
+        },
+        352,
+        200,
+        {
+          "maxZoom": 17
+        }
+      ],
+      "result": [
+        {
+          "x": 131067,
+          "y": 4023,
+          "z": 17,
+          "left": -172,
+          "top": -126,
+          "size": 256
+        },
+        {
+          "x": 131068,
+          "y": 4023,
+          "z": 17,
+          "left": 84,
+          "top": -126,
+          "size": 256
+        },
+        {
+          "x": 131069,
+          "y": 4023,
+          "z": 17,
+          "left": 340,
+          "top": -126,
+          "size": 256
+        },
+        {
+          "x": 131067,
+          "y": 4024,
+          "z": 17,
+          "left": -172,
+          "top": 130,
+          "size": 256
+        },
+        {
+          "x": 131068,
+          "y": 4024,
+          "z": 17,
+          "left": 84,
+          "top": 130,
+          "size": 256
+        },
+        {
+          "x": 131069,
+          "y": 4024,
+          "z": 17,
+          "left": 340,
+          "top": 130,
+          "size": 256
+        }
+      ]
+    }
+  ]
+}

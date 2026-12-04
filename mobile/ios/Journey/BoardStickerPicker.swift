@@ -3,11 +3,17 @@ import SwiftUI
 struct BoardStickerPicker: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.journeyPalette) private var palette
+  let baseURL: String
   let onChoose: (String, String, String) -> Void
+  let onWidget: (BoardWidgetChoice) -> Void
 
   var body: some View {
     NavigationStack {
       List {
+        NavigationLink {
+          BoardWidgetLibrary(baseURL: baseURL) { choice in onWidget(choice); dismiss() }
+        } label: { Label("小组件", systemImage: "square.grid.2x2") }
+          .accessibilityIdentifier("board.add.widgets")
         Section("便签") {
           LazyVGrid(columns: [GridItem(.adaptive(minimum: 88))], spacing: 12) {
             ForEach(["yellow", "green", "blue", "pink", "purple", "gray"], id: \.self) { color in

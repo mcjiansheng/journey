@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct BoardCanvasView: View {
+  @EnvironmentObject private var journey: JourneyStore
+  @State private var scheduleItem: JSON?
   @Environment(\.journeyPalette) private var palette
   @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
   @Environment(\.scenePhase) private var scenePhase
@@ -42,10 +44,9 @@ struct BoardCanvasView: View {
     var item: Bool
   }
 
-  private struct Sticker {
-    var type: String
-    var color: String
-    var char: String
+  private enum Sticker {
+    case basic(type: String, color: String, char: String)
+    case widget(BoardWidgetChoice)
   }
   let items: [JSON]
   let arranged: [JSON]
@@ -55,6 +56,7 @@ struct BoardCanvasView: View {
   let baseURL: String
   let viewportKey: String
   let tabBarTop: CGFloat?
+  let onOpen: (BoardWidgetDestination) -> Void
 
   private var reduceMotion: Bool { motion == "true" || (motion == "system" && systemReduceMotion) }
 
@@ -71,7 +73,7 @@ struct BoardCanvasView: View {
       let playing = scenePhase == .active
         ? BoardGIFPlayback.selectedIDs(eligible, manual: reduceMotion ? manualGIFs : nil) : []
       let eligibleIDs = Set(eligible)
-      let selection = BoardSelectionShape(items: session.selectedItems, resizing: preview.frames)
+      let selection = BoardSelectionShape(items: session.selectedItems, resizing: preview.frames, widgetSizes: preview.widgetSizes)
 
       ZStack(alignment: .topLeading) {
         ZStack(alignment: .topLeading) {
@@ -86,7 +88,7 @@ struct BoardCanvasView: View {
                 ? (reduceMotion ? .once : .automatic) : .still
               BoardObjectView(
                 item: item, size: frame.size, zoom: display.k, imageZoom: viewport.k,
-                tripID: tripID, accountID: accountID, baseURL: baseURL,
+                tripID: tripID, accountID: accountID, baseURL: baseURL, snapshot: journey.snapshot,
                 galleryIndex: galleryIndex(for: item.id), playback: playback, reduceMotion: reduceMotion,
                 canPlayGIF: eligibleIDs.contains(item.id) && playing.count < BoardGIFPlayback.limit,
                 playGIF: { _ = manualGIFs.insert(item.id) },
@@ -130,7 +132,7 @@ struct BoardCanvasView: View {
 
         if let selection, session.actionsOpen, drag == nil, marquee == nil, context == nil {
           BoardActionMenus(session: session, popupVisible: $popupVisible, bounds: screenRect(selection.bounds, display), stage: size,
-                           align: align)
+                           align: align, onOpen: onOpen, onSchedule: { scheduleItem = $0 })
         }
 
         if let context {
@@ -155,13 +157,32 @@ struct BoardCanvasView: View {
       .sheet(isPresented: $showStickers, onDismiss: {
         if let picked = pendingSticker {
           pendingSticker = nil
-          Task { await session.add(type: picked.type, color: picked.color, char: picked.char,
-                                   viewport: display, stage: size) }
+          Task {
+            switch picked {
+            case let .basic(type, color, char):
+              await session.add(type: type, color: color, char: char, viewport: display, stage: size)
+            case .widget(let choice):
+              await session.addWidget(choice, viewport: display, stage: size)
+            }
+          }
         }
       }) {
-        BoardStickerPicker { type, color, char in
-          pendingSticker = Sticker(type: type, color: color, char: char)
+        BoardStickerPicker(baseURL: baseURL) { type, color, char in
+          pendingSticker = .basic(type: type, color: color, char: char)
           showStickers = false
+        } onWidget: { choice in
+          pendingSticker = .widget(choice)
+          showStickers = false
+        }
+      }
+      .sheet(item: $scheduleItem) { item in
+        BoardWidgetScheduleSheet(days: journey.days, trip: journey.trip) { dayID in
+          Task {
+            do {
+              try await BoardWidgetScheduling.schedule(item, chosenDayID: dayID, journey: journey,
+                                                       boards: session.store, tripID: tripID, accountID: accountID)
+            } catch { session.error = error.localizedDescription }
+          }
         }
       }
       .sheet(item: $session.editingItem) { item in
@@ -301,7 +322,7 @@ struct BoardCanvasView: View {
 
   private func canHandleInput(_ point: CGPoint) -> Bool {
     ready && !voiceOver && !popupVisible && !showStickers && !showDeleted && session.editingItem == nil
-      && session.error == nil && !excluded.contains { $0.contains(point) }
+      && scheduleItem == nil && session.error == nil && !excluded.contains { $0.contains(point) }
   }
 
   private func input(_ event: BoardStageInput.Event, in size: CGSize) {
@@ -325,7 +346,8 @@ struct BoardCanvasView: View {
       move(to: point, in: size)
       if let drag {
         let anchor = drag.anchor
-        commit(preview.frames, rotation: anchor == "rotate", fixedTextWidth: anchor?.hasPrefix("side-") == true)
+        commit(preview.frames, rotation: anchor == "rotate", fixedTextWidth: anchor?.hasPrefix("side-") == true,
+               widgetSizes: preview.widgetSizes)
       } else if marquee != nil {
         tool = .select
       } else if let movingViewport {
@@ -403,7 +425,7 @@ struct BoardCanvasView: View {
     }
 
     if let drag {
-      preview = drag.preview(at: world, zoom: press.viewport.k, snapping: snapping)
+      preview = drag.preview(at: world, zoom: press.viewport.k, snapping: snapping, previousWidgetSizes: preview.widgetSizes)
     } else if movingViewport != nil {
       movingViewport = press.viewport.translated(by: offset)
     }
@@ -443,7 +465,11 @@ struct BoardCanvasView: View {
          hypot(lastTap.point.x - press.point.x, lastTap.point.y - press.point.y) < 28 {
         cancelTap()
         session.actionsOpen = false
-        session.beginEditing(item)
+        if let target = BoardWidgetDestination(item), !BoardEditContent.isLocked(item) {
+          onOpen(target)
+        } else {
+          session.beginEditing(item)
+        }
         return
       }
       if session.selectedIDs.contains(item.id) {
@@ -473,16 +499,18 @@ struct BoardCanvasView: View {
   private func rendered(_ item: JSON) -> JSON {
     guard let frame = preview.frames[item.id] else { return item }
     let patch = BoardObjectTransform.patch(item, frame: frame, rotation: drag?.anchor == "rotate",
-                                           fixedTextWidth: drag?.anchor?.hasPrefix("side-") == true)
+                                           fixedTextWidth: drag?.anchor?.hasPrefix("side-") == true, widgetSize: preview.widgetSizes[item.id])
     var next = item
     for (key, value) in patch.dictionary { next[key] = value }
     return next
   }
 
-  private func commit(_ frames: [String: BoardEditFrame], rotation: Bool = false, fixedTextWidth: Bool = false) {
+  private func commit(_ frames: [String: BoardEditFrame], rotation: Bool = false, fixedTextWidth: Bool = false,
+                      widgetSizes: [String: String] = [:]) {
     let changes = arranged.compactMap { item -> (String, JSON)? in
       guard let frame = frames[item.id], !BoardEditContent.isLocked(item) else { return nil }
-      let patch = BoardObjectTransform.patch(item, frame: frame, rotation: rotation, fixedTextWidth: fixedTextWidth)
+      let patch = BoardObjectTransform.patch(item, frame: frame, rotation: rotation, fixedTextWidth: fixedTextWidth,
+                                             widgetSize: widgetSizes[item.id])
       guard patch.dictionary.contains(where: { item[$0.key] != $0.value }) else { return nil }
       return (item.id, patch)
     }
@@ -569,7 +597,7 @@ struct BoardCanvasView: View {
     return Group {
       if menu.item {
         BoardActionMenus(session: session, popupVisible: $popupVisible, bounds: .zero, stage: size, context: true,
-                         close: { context = nil }, align: align)
+                         close: { context = nil }, align: align, onOpen: onOpen, onSchedule: { scheduleItem = $0 })
       } else {
         VStack(alignment: .leading, spacing: 0) {
           contextButton("在这里贴便签", "note.text") { spawn("note", at: menu.point, viewport: viewport, size: size) }
@@ -635,7 +663,20 @@ struct BoardCanvasView: View {
       session.select(selected)
       session.actionsOpen = !selected.isEmpty
     }
+    if let target = BoardWidgetDestination(item) { Button(target.title) { onOpen(target) } }
     if !BoardEditContent.isLocked(item) {
+      if BoardWidgetScheduling.canSchedule(item) {
+        Button("加入行程") { scheduleItem = item }
+      }
+      if item["content"]["type"].string == "widget" {
+        ForEach(BoardWidgetResize.accessibleSizes(item), id: \.size) { choice in
+          Button("切换为" + BoardWidgetResize.title(choice.size)) {
+            let current = BoardSelectionShape.displayFrame(item)
+            let frame = BoardWidgetResize.frameForSize(item, frame: current, size: choice.size, edge: choice.edge)
+            commit([item.id: frame], widgetSizes: [item.id: choice.size])
+          }
+        }
+      }
       if BoardEditContent.canEdit(item) {
         Button("编辑") { session.beginEditing(item) }
       }

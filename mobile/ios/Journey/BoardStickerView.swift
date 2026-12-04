@@ -14,7 +14,6 @@ struct BoardStickerView: View {
       case "text": BoardTextView(item: item, size: size)
       case "emoji": BoardEmojiView(item: item, size: size)
       case "section": BoardSectionView(item: item, size: size, zoom: zoom)
-      case "widget": BoardWidgetPlaceholder(item: item, size: size)
       default: BoardWidgetPlaceholder(item: item, size: size, unknown: true)
       }
     }
