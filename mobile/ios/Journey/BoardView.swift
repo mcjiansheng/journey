@@ -35,6 +35,7 @@ struct BoardView: View {
 
 private struct BoardScreen: View {
   @ObservedObject var boards: BoardStore
+  @StateObject private var edits: BoardEditSession
   let board: JSON
   let tripID: String
   let accountID: String
@@ -42,11 +43,23 @@ private struct BoardScreen: View {
   let viewportKey: String
   let tabBarTop: CGFloat?
 
+  init(boards: BoardStore, board: JSON, tripID: String, accountID: String, baseURL: String,
+       viewportKey: String, tabBarTop: CGFloat?) {
+    self.boards = boards
+    self.board = board
+    self.tripID = tripID
+    self.accountID = accountID
+    self.baseURL = baseURL
+    self.viewportKey = viewportKey
+    self.tabBarTop = tabBarTop
+    _edits = StateObject(wrappedValue: BoardEditSession(store: boards))
+  }
+
   var body: some View {
     let current = boards.tripID == tripID && boards.boardID == board.id
     let items = current ? boards.activeItems : []
     BoardCanvasView(
-      items: items, arranged: BoardDisplay.arrangedItems(items), ready: current && !boards.loading,
+      session: edits, items: items, arranged: BoardDisplay.arrangedItems(items), ready: current && !boards.loading,
       tripID: tripID, accountID: accountID, baseURL: baseURL, viewportKey: viewportKey, tabBarTop: tabBarTop)
   }
 }

@@ -10,6 +10,14 @@ struct BoardStrokePath {
 
   private let commands: [Command]
 
+  init(item: JSON) {
+    self.init(item["content"]["points"].array.compactMap { value -> CGPoint? in
+      let pair = value.array
+      guard pair.count == 2 else { return nil }
+      return CGPoint(x: pair[0].number, y: pair[1].number)
+    })
+  }
+
   init(_ points: [CGPoint]) {
     guard let first = points.first, let last = points.last else {
       commands = []

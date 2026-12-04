@@ -8,7 +8,45 @@ struct BoardCanvasView: View {
   @State private var savedViewport: BoardViewport?
   @State private var galleryIndices: [String: Int] = [:]
   @State private var manualGIFs: Set<String> = []
-  @GestureState private var liveGesture: Gesture.Value?
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+  @AppStorage("journey.boardSnap") private var snapping = true
+  @ObservedObject var session: BoardEditSession
+  @State private var tool: Tool = .select
+  @State private var press: Press?
+  @State private var drag: BoardObjectTransform?
+  @State private var preview = BoardTransformPreview()
+  @State private var movingViewport: BoardViewport?
+  @State private var pinchBase: BoardViewport?
+  @State private var marquee: CGRect?
+  @State private var marqueeBase: Set<String>?
+  @State private var reclick: Task<Void, Never>?
+  @State private var lastTap: (id: String, point: CGPoint, at: TimeInterval)?
+  @State private var context: ContextMenu?
+  @State private var popupVisible = false
+  @State private var excluded: [CGRect] = []
+  @State private var showStickers = false
+  @State private var showDeleted = false
+  @State private var pendingSticker: Sticker?
+
+  private enum Tool { case select, text, marquee }
+
+  private struct Press {
+    var point: CGPoint
+    var viewport: BoardViewport
+    var item: JSON?
+    var handle: String?
+  }
+
+  private struct ContextMenu {
+    var point: CGPoint
+    var item: Bool
+  }
+
+  private struct Sticker {
+    var type: String
+    var color: String
+    var char: String
+  }
   let items: [JSON]
   let arranged: [JSON]
   let ready: Bool
@@ -18,8 +56,6 @@ struct BoardCanvasView: View {
   let viewportKey: String
   let tabBarTop: CGFloat?
 
-  private typealias Gesture = SimultaneousGesture<DragGesture, MagnifyGesture>
-
   private var reduceMotion: Bool { motion == "true" || (motion == "system" && systemReduceMotion) }
 
   var body: some View {
@@ -28,20 +64,24 @@ struct BoardCanvasView: View {
       let overlap = tabBarTop.map { max(0, geometry.frame(in: .global).maxY - $0) } ?? 0
       let size = CGSize(width: geometry.size.width, height: max(0, geometry.size.height - overlap))
       let viewport = currentViewport(at: size)
-      let display = applying(liveGesture, to: viewport, in: size)
+      let display = movingViewport ?? viewport
       let visible = worldArea(display, size: size)
       let eligible = BoardGIFPlayback.eligibleIDs(arranged, galleryIndices: galleryIndices,
                                                   viewport: display, stage: size)
       let playing = scenePhase == .active
         ? BoardGIFPlayback.selectedIDs(eligible, manual: reduceMotion ? manualGIFs : nil) : []
       let eligibleIDs = Set(eligible)
-      ZStack(alignment: .bottomTrailing) {
+      let selection = BoardSelectionShape(items: session.selectedItems, resizing: preview.frames)
+
+      ZStack(alignment: .topLeading) {
         ZStack(alignment: .topLeading) {
           Rectangle().fill(palette.background)
           BoardPatternView(viewport: display)
-          ForEach(arranged) { item in
+          ForEach(arranged) { original in
+            let item = rendered(original)
             let frame = BoardViewport.frame(item)
-            if onStage(frame, in: visible) || eligibleIDs.contains(item.id) {
+            let bounds = BoardSelectionShape.displayFrame(item)
+            if onStage(BoardEditGeometry.frameBounds(bounds), in: visible) || eligibleIDs.contains(item.id) {
               let playback: BoardGIFPlayback = playing.contains(item.id)
                 ? (reduceMotion ? .once : .automatic) : .still
               BoardObjectView(
@@ -50,28 +90,88 @@ struct BoardCanvasView: View {
                 galleryIndex: galleryIndex(for: item.id), playback: playback, reduceMotion: reduceMotion,
                 canPlayGIF: eligibleIDs.contains(item.id) && playing.count < BoardGIFPlayback.limit,
                 playGIF: { _ = manualGIFs.insert(item.id) },
-                finishGIF: { _ = manualGIFs.remove(item.id) })
+                finishGIF: { _ = manualGIFs.remove(item.id) },
+                selected: session.selectedIDs.contains(item.id),
+                toggleTodo: { row in Task { await session.toggleTodo(original, rowID: row) } })
+                .accessibilityAction { choose(original) }
+                .accessibilityActions { objectActions(original) }
                 .position(display.toScreen(CGPoint(x: frame.midX, y: frame.midY)))
             }
           }
+          if ready && arranged.isEmpty {
+            Text("白板上还没有内容").font(.subheadline).foregroundStyle(palette.muted)
+              .frame(width: size.width, height: size.height)
+              .allowsHitTesting(false)
+          }
+          BoardSelectionOverlay(selection: selection, viewport: display, marquee: marquee,
+                                preview: preview, items: session.selectedItems,
+                                transforming: drag?.anchor != nil)
+            .allowsHitTesting(false)
         }
         .frame(width: size.width, height: size.height)
         .clipped()
-        .contentShape(Rectangle())
-        .gesture(canvasGesture(in: size))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("board.stage")
+        .background {
+          BoardStageInput(
+            shouldStart: { point in canHandleInput(point) },
+            onEvent: { event in input(event, in: size) })
+        }
+
+        tools(size, viewport: display)
+          .padding(.top, 8)
+          .frame(maxWidth: .infinity, alignment: .center)
 
         controls(in: size, viewport: display)
+          .boardInputExcluded()
           .padding(12)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
 
-        if ready && items.isEmpty {
-          Text("白板上还没有内容")
-            .font(.subheadline).foregroundStyle(palette.muted)
-            .frame(width: size.width, height: size.height)
-            .allowsHitTesting(false)
+        if let selection, session.actionsOpen, drag == nil, marquee == nil, context == nil {
+          BoardActionMenus(session: session, popupVisible: $popupVisible, bounds: screenRect(selection.bounds, display), stage: size,
+                           align: align)
+        }
+
+        if let context {
+          contextMenu(context, size: size, viewport: display)
+        }
+
+        if let message = session.deletionToast {
+          HStack(spacing: 12) {
+            Text(message).accessibilityIdentifier("board.deleted.toast")
+            Button("撤销") { Task { await session.undoDeletion() } }
+              .accessibilityIdentifier("board.deleted.undo")
+          }
+          .padding(.horizontal, 14).frame(minHeight: 44)
+          .modifier(BoardMenuSurface()).boardInputExcluded()
+          .padding(.bottom, 66)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
       }
+      .frame(width: size.width, height: size.height)
+      .coordinateSpace(name: "board-stage")
+      .onPreferenceChange(BoardInputExclusions.self) { excluded = $0 }
+      .sheet(isPresented: $showStickers, onDismiss: {
+        if let picked = pendingSticker {
+          pendingSticker = nil
+          Task { await session.add(type: picked.type, color: picked.color, char: picked.char,
+                                   viewport: display, stage: size) }
+        }
+      }) {
+        BoardStickerPicker { type, color, char in
+          pendingSticker = Sticker(type: type, color: color, char: char)
+          showStickers = false
+        }
+      }
+      .sheet(item: $session.editingItem) { item in
+        BoardContentEditor(session: session, item: item)
+      }
+      .sheet(isPresented: $showDeleted) { recentDeletions }
+      .alert("白板", isPresented: Binding(
+        get: { session.error != nil }, set: { if !$0 { session.error = nil } })) {
+          Button("好") { session.error = nil }
+      } message: { Text(session.error ?? "") }
+      .onDisappear { cancelTap(); session.clear() }
       .onChange(of: eligibleIDs) { _, ids in manualGIFs.formIntersection(ids) }
       .onChange(of: scenePhase) { _, phase in if phase != .active { manualGIFs.removeAll() } }
       .onChange(of: reduceMotion) { manualGIFs.removeAll() }
@@ -135,19 +235,6 @@ struct BoardCanvasView: View {
       && frame.maxY >= area.minY && frame.minY <= area.maxY
   }
 
-  private func applying(_ value: Gesture.Value?, to viewport: BoardViewport, in size: CGSize) -> BoardViewport {
-    let translated = viewport.translated(by: value?.first?.translation ?? .zero)
-    guard let pinch = value?.second else { return translated }
-    let anchor = CGPoint(x: pinch.startAnchor.x * size.width, y: pinch.startAnchor.y * size.height)
-    return translated.zoomed(to: viewport.k * pinch.magnification, around: anchor)
-  }
-
-  private func canvasGesture(in size: CGSize) -> some SwiftUI.Gesture {
-    DragGesture(minimumDistance: 4).simultaneously(with: MagnifyGesture())
-      .updating($liveGesture) { value, gesture, _ in gesture = value }
-      .onEnded { value in save(applying(value, to: currentViewport(at: size), in: size)) }
-  }
-
   private func zoom(to scale: CGFloat, in size: CGSize) {
     let area = BoardViewport.visibleArea(size)
     save(currentViewport(at: size).zoomed(to: scale, around: CGPoint(x: area.midX, y: area.midY)))
@@ -156,6 +243,16 @@ struct BoardCanvasView: View {
   private func controls(in size: CGSize, viewport: BoardViewport) -> some View {
     let percentage = Double(viewport.k).formatted(FloatingPointFormatStyle<Double>.Percent().precision(.fractionLength(0)))
     return HStack(spacing: 0) {
+      Button {
+        snapping.toggle()
+      } label: {
+        Image(systemName: snapping ? "ruler.fill" : "ruler")
+          .font(.subheadline.weight(.medium)).foregroundStyle(snapping ? palette.accent : palette.muted)
+          .frame(width: 44, height: 44).contentShape(Rectangle())
+      }
+      .accessibilityLabel("对齐吸附")
+      .accessibilityValue(snapping ? "开" : "关")
+      .accessibilityIdentifier("board.zoom.snap")
       control("适应全板", symbol: "arrow.up.left.and.arrow.down.right", id: "fit") { save(fit(in: size)) }
       control("缩小", symbol: "minus", id: "out") {
         zoom(to: viewport.k / BoardViewport.zoomStep, in: size)
@@ -195,5 +292,399 @@ struct BoardCanvasView: View {
     }
     .accessibilityLabel(title)
     .accessibilityIdentifier("board.zoom." + id)
+  }
+
+  private func canHandleInput(_ point: CGPoint) -> Bool {
+    ready && !voiceOver && !popupVisible && !showStickers && !showDeleted && session.editingItem == nil
+      && session.error == nil && !excluded.contains { $0.contains(point) }
+  }
+
+  private func input(_ event: BoardStageInput.Event, in size: CGSize) {
+    let viewport = currentViewport(at: size)
+    switch event {
+    case .began(let point):
+      reclick?.cancel()
+      if context != nil {
+        context = nil
+        return
+      }
+      let selection = BoardSelectionShape(items: session.selectedItems)
+      press = Press(
+        point: point, viewport: viewport,
+        item: BoardSelectionShape.hit(viewport.toWorld(point), items: arranged, zoom: viewport.k),
+        handle: tool == .select ? selection?.handle(at: point, viewport: viewport) : nil)
+    case .moved(let point):
+      move(to: point, in: size)
+    case .ended(let point):
+      guard let press else { return }
+      move(to: point, in: size)
+      if let drag {
+        let anchor = drag.anchor
+        commit(preview.frames, rotation: anchor == "rotate", fixedTextWidth: anchor?.hasPrefix("side-") == true)
+      } else if marquee != nil {
+        tool = .select
+      } else if let movingViewport {
+        save(movingViewport)
+      } else if press.handle == nil {
+        tap(press, in: size)
+      }
+      clearPreview()
+    case .hold(let point):
+      guard let press else { return }
+      cancelTap()
+      tool = .select
+      session.actionsOpen = false
+      if let item = press.item, !session.selectedIDs.contains(item.id) {
+        session.select([item.id])
+      } else if press.item == nil {
+        session.select([])
+      }
+      context = ContextMenu(point: point, item: press.item != nil)
+      clearPreview()
+    case .pinchBegan:
+      cancelTap()
+      let displayed = movingViewport ?? viewport
+      clearPreview(restoreMarquee: true)
+      pinchBase = displayed
+      movingViewport = displayed
+      session.actionsOpen = false
+    case .pinch(let origin, let midpoint, let factor):
+      guard let pinchBase else { return }
+      movingViewport = pinchBase.zoomed(to: pinchBase.k * factor, around: origin)
+        .translated(by: CGSize(width: midpoint.x - origin.x, height: midpoint.y - origin.y))
+    case .pinchEnded:
+      if let movingViewport { save(movingViewport) }
+      clearPreview()
+    case .cancelled:
+      clearPreview(restoreMarquee: true)
+    }
+  }
+
+  private func move(to point: CGPoint, in size: CGSize) {
+    guard let press else { return }
+    let offset = CGSize(width: point.x - press.point.x, height: point.y - press.point.y)
+    let start = press.viewport.toWorld(press.point)
+    let world = press.viewport.toWorld(point)
+    if tool == .marquee {
+      guard marquee != nil || abs(offset.width) >= 3 || abs(offset.height) >= 3 else { return }
+      if marqueeBase == nil { marqueeBase = session.selectedIDs }
+      let box = BoardEditGeometry.rectFrom(start, world)
+      let hits = arranged.filter { item in
+        let bounds = BoardEditGeometry.frameBounds(BoardEditFrame(item["frame"]))
+        return item["content"]["type"].string == "section"
+          ? BoardEditGeometry.contains(box, bounds) : BoardEditGeometry.intersects(box, bounds)
+      }
+      marquee = box
+      session.select(Set(hits.map(\.id)))
+      return
+    }
+
+    guard drag != nil || movingViewport != nil || hypot(offset.width, offset.height) >= 3 else { return }
+    cancelTap()
+    if drag == nil, movingViewport == nil {
+      session.actionsOpen = false
+      if let anchor = press.handle {
+        drag = BoardObjectTransform.handle(anchor, selection: session.selectedItems, start: start)
+      } else if let item = press.item, tool == .select {
+        if !session.selectedIDs.contains(item.id) { session.select([item.id]) }
+        guard !BoardEditContent.isLocked(item) else { return }
+        let visible = CGRect(origin: press.viewport.toWorld(.zero),
+                             size: CGSize(width: size.width / press.viewport.k, height: size.height / press.viewport.k))
+        drag = BoardObjectTransform.move(session.selectedItems, around: arranged, visible: visible, start: start)
+      } else {
+        session.select([])
+        movingViewport = press.viewport
+      }
+    }
+
+    if let drag {
+      preview = drag.preview(at: world, zoom: press.viewport.k, snapping: snapping)
+    } else if movingViewport != nil {
+      movingViewport = press.viewport.translated(by: offset)
+    }
+  }
+
+  private func clearPreview(restoreMarquee: Bool = false) {
+    if restoreMarquee, let marqueeBase { session.select(marqueeBase) }
+    press = nil
+    drag = nil
+    preview = BoardTransformPreview()
+    movingViewport = nil
+    pinchBase = nil
+    marquee = nil
+    marqueeBase = nil
+  }
+
+  private func tap(_ press: Press, in size: CGSize) {
+    switch tool {
+    case .text:
+      tool = .select
+      if press.item == nil {
+        Task { await session.addText(at: press.viewport.toWorld(press.point), zoom: press.viewport.k) }
+      } else if let item = press.item {
+        choose(item)
+      }
+    case .marquee:
+      session.select([])
+      tool = .select
+    case .select:
+      guard let item = press.item else {
+        cancelTap()
+        session.select([])
+        return
+      }
+      let now = ProcessInfo.processInfo.systemUptime
+      if let lastTap, lastTap.id == item.id, now - lastTap.at < 0.32,
+         hypot(lastTap.point.x - press.point.x, lastTap.point.y - press.point.y) < 28 {
+        cancelTap()
+        session.actionsOpen = false
+        session.beginEditing(item)
+        return
+      }
+      if session.selectedIDs.contains(item.id) {
+        reclick?.cancel()
+        reclick = Task { @MainActor in
+          do { try await Task.sleep(for: .milliseconds(230)) } catch { return }
+          if session.selectedIDs.contains(item.id) { session.actionsOpen.toggle() }
+        }
+      } else {
+        session.select([item.id])
+      }
+      lastTap = (item.id, press.point, now)
+    }
+  }
+
+  private func cancelTap() {
+    lastTap = nil
+    reclick?.cancel()
+    reclick = nil
+  }
+
+  private func choose(_ item: JSON) {
+    if session.selectedIDs.contains(item.id) { session.actionsOpen.toggle() }
+    else { session.select([item.id]) }
+  }
+
+  private func rendered(_ item: JSON) -> JSON {
+    guard let frame = preview.frames[item.id] else { return item }
+    let patch = BoardObjectTransform.patch(item, frame: frame, rotation: drag?.anchor == "rotate",
+                                           fixedTextWidth: drag?.anchor?.hasPrefix("side-") == true)
+    var next = item
+    for (key, value) in patch.dictionary { next[key] = value }
+    return next
+  }
+
+  private func commit(_ frames: [String: BoardEditFrame], rotation: Bool = false, fixedTextWidth: Bool = false) {
+    let changes = arranged.compactMap { item -> (String, JSON)? in
+      guard let frame = frames[item.id], !BoardEditContent.isLocked(item) else { return nil }
+      let patch = BoardObjectTransform.patch(item, frame: frame, rotation: rotation, fixedTextWidth: fixedTextWidth)
+      guard patch.dictionary.contains(where: { item[$0.key] != $0.value }) else { return nil }
+      return (item.id, patch)
+    }
+    if !changes.isEmpty { Task { await session.applyPatches(changes) } }
+  }
+
+  private func align(_ mode: String) {
+    let unlocked = session.unlockedItems
+    let frames = Dictionary(uniqueKeysWithValues: unlocked.map { ($0.id, BoardEditFrame($0["frame"])) })
+    commit(BoardEditGeometry.alignFrames(frames, mode: mode, order: unlocked.map(\.id)))
+  }
+
+  private func screenRect(_ rect: CGRect, _ viewport: BoardViewport) -> CGRect {
+    CGRect(origin: viewport.toScreen(rect.origin),
+           size: CGSize(width: rect.width * viewport.k, height: rect.height * viewport.k))
+  }
+
+  private func tools(_ size: CGSize, viewport: BoardViewport) -> some View {
+    HStack(spacing: 0) {
+      toolButton("贴纸", "plus", "add") { cancelTap(); showStickers = true }
+      toolButton("选择", "cursorarrow", "select", active: tool == .select) { tool = .select }
+      toolButton("文字", "textformat", "text", active: tool == .text) {
+        if voiceOver {
+          addTextAtCenter(size, viewport: viewport)
+        } else {
+          tool = tool == .text ? .select : .text
+          session.select([])
+        }
+      }
+      toolButton("框选", "rectangle.dashed", "marquee", active: tool == .marquee) {
+        tool = tool == .marquee ? .select : .marquee
+        session.actionsOpen = false
+      }
+      toolButton("撤销", "arrow.uturn.backward", "undo") { Task { await session.undo() } }.disabled(!session.canUndo)
+      toolButton("重做", "arrow.uturn.forward", "redo") { Task { await session.redo() } }.disabled(!session.canRedo)
+      Menu {
+        Button("全选") { session.select(Set(arranged.map(\.id))); session.actionsOpen = true }
+          .accessibilityIdentifier("board.tools.selectAll").disabled(arranged.isEmpty)
+        if voiceOver, session.selectedItems.count > 1, !session.unlockedItems.isEmpty {
+          Menu("变换所选对象") {
+            Button("向上移动") { offset(session.selectedItems, dx: 0, dy: -10) }
+            Button("向下移动") { offset(session.selectedItems, dx: 0, dy: 10) }
+            Button("向左移动") { offset(session.selectedItems, dx: -10, dy: 0) }
+            Button("向右移动") { offset(session.selectedItems, dx: 10, dy: 0) }
+            Button("放大") { transformSelection(scale: 1.1) }
+            Button("缩小") { transformSelection(scale: 1 / 1.1) }
+            Button("顺时针旋转") { transformSelection(rotation: 15) }
+            Button("逆时针旋转") { transformSelection(rotation: -15) }
+          }
+        }
+        Button("最近删除") { showDeleted = true }
+          .accessibilityIdentifier("board.tools.deletions")
+      } label: {
+        Image(systemName: "ellipsis").font(.subheadline.weight(.medium))
+          .frame(width: 44, height: 44).contentShape(Rectangle())
+      }
+      .accessibilityLabel("更多").accessibilityIdentifier("board.tools.more")
+    }
+    .padding(4).modifier(BoardMenuSurface()).boardInputExcluded()
+    .disabled(!ready)
+  }
+
+  private func toolButton(_ title: String, _ symbol: String, _ id: String, active: Bool = false,
+                          action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol).font(.subheadline.weight(.medium))
+        .foregroundStyle(active ? palette.accent : palette.text)
+        .frame(width: 44, height: 44)
+        .background(active ? palette.accent.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel(title).accessibilityIdentifier("board.tools." + id)
+    .accessibilityAddTraits(active ? [.isSelected] : [])
+  }
+
+  private func addTextAtCenter(_ size: CGSize, viewport: BoardViewport) {
+    let point = viewport.toWorld(CGPoint(x: size.width / 2, y: size.height / 2))
+    Task { await session.addText(at: point, zoom: viewport.k) }
+  }
+
+  private func contextMenu(_ menu: ContextMenu, size: CGSize, viewport: BoardViewport) -> some View {
+    let width: CGFloat = 212
+    let height: CGFloat = menu.item ? 412 : 232
+    return Group {
+      if menu.item {
+        BoardActionMenus(session: session, popupVisible: $popupVisible, bounds: .zero, stage: size, context: true,
+                         close: { context = nil }, align: align)
+      } else {
+        VStack(alignment: .leading, spacing: 0) {
+          contextButton("在这里贴便签", "note.text") { spawn("note", at: menu.point, viewport: viewport, size: size) }
+          contextButton("在这里加待办", "checklist") { spawn("todo", at: menu.point, viewport: viewport, size: size) }
+          contextButton("在这里画分区", "rectangle.dashed") { spawn("section", at: menu.point, viewport: viewport, size: size) }
+          Divider()
+          contextButton("全选", "selection.pin.in.out") { session.select(Set(arranged.map(\.id))) }.disabled(arranged.isEmpty)
+          contextButton("适应全板", "arrow.up.left.and.arrow.down.right") { save(fit(in: size)) }.disabled(arranged.isEmpty)
+        }.buttonStyle(.plain)
+      }
+    }
+    .padding(.vertical, 4).frame(width: width)
+    .modifier(BoardMenuSurface()).boardInputExcluded()
+    .position(x: min(max(menu.point.x, width / 2 + 8), max(width / 2 + 8, size.width - width / 2 - 8)),
+              y: min(max(menu.point.y, height / 2 + 8), max(height / 2 + 8, size.height - height / 2 - 8)))
+  }
+
+  private func contextButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+    Button {
+      context = nil
+      action()
+    } label: {
+      Label(title, systemImage: symbol).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.horizontal, 12).contentShape(Rectangle())
+    }
+  }
+
+  private func spawn(_ type: String, at point: CGPoint, viewport: BoardViewport, size: CGSize) {
+    Task { await session.add(type: type, at: viewport.toWorld(point), viewport: viewport, stage: size) }
+  }
+
+  private var recentDeletions: some View {
+    NavigationStack {
+      Group {
+        if session.recentItems.isEmpty {
+          ContentUnavailableView("没有已删除的内容", systemImage: "trash")
+        } else {
+          List(session.recentItems) { item in
+            HStack {
+              VStack(alignment: .leading) {
+                Text(BoardEditContent.recentTitle(item)).lineLimit(2)
+                if item["updatedAt"].number > 0 {
+                  Text(Date(timeIntervalSince1970: item["updatedAt"].number / 1000).formatted(date: .omitted, time: .shortened))
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+              }
+              Spacer()
+              Button("恢复") { Task { await session.restore(item.id) } }
+                .accessibilityIdentifier("board.deleted.restore." + item.id)
+            }
+          }
+        }
+      }
+      .navigationTitle("最近删除").navigationBarTitleDisplayMode(.inline)
+      .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showDeleted = false } } }
+    }
+  }
+
+  @ViewBuilder private func objectActions(_ item: JSON) -> some View {
+    Button(session.selectedIDs.contains(item.id) ? "取消选中" : "加入选择") {
+      var selected = session.selectedIDs
+      if selected.contains(item.id) { selected.remove(item.id) } else { selected.insert(item.id) }
+      session.select(selected)
+      session.actionsOpen = !selected.isEmpty
+    }
+    if !BoardEditContent.isLocked(item) {
+      if BoardEditContent.canEdit(item) {
+        Button("编辑") { session.beginEditing(item) }
+      }
+      Button("向上移动") { offset([item], dx: 0, dy: -10) }
+      Button("向下移动") { offset([item], dx: 0, dy: 10) }
+      Button("向左移动") { offset([item], dx: -10, dy: 0) }
+      Button("向右移动") { offset([item], dx: 10, dy: 0) }
+      Button("放大") { resize(item, factor: 1.1) }
+      Button("缩小") { resize(item, factor: 1 / 1.1) }
+      if item["content"]["type"].string != "section" {
+        Button("顺时针旋转") { rotate(item, by: 15) }
+        Button("逆时针旋转") { rotate(item, by: -15) }
+      }
+    }
+    Button("置于顶层") { perform(on: item) { await session.bringToFront() } }
+    Button("置于底层") { perform(on: item) { await session.sendToBack() } }
+    Button("复制一份") { perform(on: item) { await session.duplicate() } }
+    Button(BoardEditContent.isLocked(item) ? "解锁" : "锁定") { perform(on: item) { await session.toggleLock() } }
+    Button("删除") { perform(on: item) { await session.deleteSelected() } }
+  }
+
+  private func perform(on item: JSON, action: @escaping () async -> Void) {
+    session.select([item.id])
+    Task { await action() }
+  }
+
+  private func offset(_ selection: [JSON], dx: CGFloat, dy: CGFloat) {
+    let start = CGPoint.zero
+    guard let drag = BoardObjectTransform.move(selection, around: arranged, visible: .null, start: start) else { return }
+    commit(drag.preview(at: CGPoint(x: dx, y: dy), zoom: 1, snapping: false).frames)
+  }
+
+  private func transformSelection(scale: CGFloat = 1, rotation: CGFloat = 0) {
+    let items = Dictionary(uniqueKeysWithValues: session.unlockedItems.map { ($0.id, $0) })
+    let frames = items.mapValues { BoardEditFrame($0["frame"]) }
+    guard let bounds = BoardEditGeometry.groupBounds(Array(frames.values)) else { return }
+    let center = CGPoint(x: bounds.midX, y: bounds.midY)
+    if rotation != 0 {
+      commit(BoardEditGeometry.rotateFrames(frames, center: center, delta: rotation), rotation: true)
+    } else {
+      let end = CGPoint(x: center.x + bounds.width * scale, y: center.y + bounds.height * scale)
+      commit(BoardEditGeometry.groupScale(frames, items: items, bounds: bounds, fixed: center, point: end))
+    }
+  }
+
+  private func resize(_ item: JSON, factor: CGFloat) {
+    let frame = BoardSelectionShape.displayFrame(item)
+    let resized = BoardEditGeometry.scaled(item, frame, frame.rect.size, factor, factor, anchor: "c")
+    commit([item.id: resized])
+  }
+
+  private func rotate(_ item: JSON, by degrees: CGFloat) {
+    var frame = BoardSelectionShape.displayFrame(item)
+    frame.rotation = BoardEditGeometry.normalizeAngle(frame.rotation + degrees)
+    commit([item.id: frame], rotation: true)
   }
 }

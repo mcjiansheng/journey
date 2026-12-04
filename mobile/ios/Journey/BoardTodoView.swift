@@ -5,6 +5,7 @@ struct BoardTodoView: View {
   @Environment(\.journeyFlat) private var flat
   let item: JSON
   let size: CGSize
+  let toggle: (String) -> Void
 
   private var variant: String { BoardDisplay.variant(item) }
   private var entries: [JSON] { item["content"]["items"].array }
@@ -31,24 +32,10 @@ struct BoardTodoView: View {
           Capsule().fill(palette.text.opacity(0.1))
           Capsule().fill(palette.accent).frame(width: geometry.size.width * Double(done) / Double(entries.count))
         }.frame(height: 4).accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 2) {
-          ForEach(entries) { entry in
-            HStack(spacing: 8) {
-              RoundedRectangle(cornerRadius: 6)
-                .fill(entry["done"].bool ? palette.accent : palette.surface)
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(entry["done"].bool ? palette.accent : palette.text.opacity(0.45), lineWidth: 1.5) }
-                .overlay {
-                  if entry["done"].bool { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(palette.onAccent) }
-                }
-                .frame(width: 18, height: 18).accessibilityHidden(true)
-              Text(entry["text"].string).font(.system(size: 14))
-                .foregroundStyle(entry["done"].bool ? palette.muted : palette.text)
-                .strikethrough(entry["done"].bool)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(minHeight: 28)
-              .accessibilityElement(children: .ignore)
-              .accessibilityLabel("\(entry["done"].bool ? "已完成" : "未完成")，\(entry["text"].string)")
-          }
+        ViewThatFits(in: .vertical) {
+          rows
+          ScrollView { rows }
+            .boardInputExcluded()
         }
       }
       Spacer(minLength: 0)
@@ -69,5 +56,35 @@ struct BoardTodoView: View {
     }
     .foregroundStyle(palette.text)
     .shadow(color: .black.opacity(0.16), radius: 8, y: 4)
+  }
+
+  private var rows: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      ForEach(entries) { entry in
+        HStack(spacing: 8) {
+          Button { toggle(entry.id) } label: {
+            RoundedRectangle(cornerRadius: 6)
+              .fill(entry["done"].bool ? palette.accent : palette.surface)
+              .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(entry["done"].bool ? palette.accent : palette.text.opacity(0.45), lineWidth: 1.5) }
+              .overlay {
+                if entry["done"].bool { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(palette.onAccent) }
+              }
+              .frame(width: 18, height: 18)
+          }
+          .buttonStyle(.plain)
+          .disabled(BoardEditContent.isLocked(item))
+          .accessibilityLabel(entry["text"].string)
+          .accessibilityValue(entry["done"].bool ? "已完成" : "未完成")
+          .accessibilityIdentifier("board.todo.toggle." + entry.id)
+          .boardInputExcluded()
+          Text(entry["text"].string).font(.system(size: 14))
+            .foregroundStyle(entry["done"].bool ? palette.muted : palette.text)
+            .strikethrough(entry["done"].bool)
+            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }.frame(minHeight: 28)
+
+      }
+    }
   }
 }

@@ -83,6 +83,7 @@ struct BoardMediaPhotoView: View {
         .disabled(!canPlayGIF)
         .accessibilityLabel("播放动图")
         .accessibilityIdentifier("board.gif.play." + BoardMediaRequest.assetKey(content))
+          .boardInputExcluded()
       }
     }
     .task(id: request) {

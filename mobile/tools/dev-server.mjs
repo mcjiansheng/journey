@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { createApp, shutdownServer } from '../../app/server/index.mjs';
@@ -15,7 +16,32 @@ const app = createApp({
   databasePath: resolve(output, 'journey.sqlite'),
   config: { appOrigin: origin, basePath: '/', secureCookies: false },
 });
+const receiptLog = process.env.JOURNEY_ACCEPTANCE_RECEIPTS
+  ? resolve(process.env.JOURNEY_ACCEPTANCE_RECEIPTS) : undefined;
+if (receiptLog) await mkdir(resolve(receiptLog, '..'), { recursive: true });
 const server = app.listen(port, host);
+// Acceptance runs use the actual operation response completion as their timing origin.
+// This records the local dev server only, without changing its API responses.
+if (receiptLog) {
+  server.on('request', (request, response) => {
+    if (request.method !== 'POST' || !/\/api\/trips\/[^/]+\/operations(?:\?|$)/.test(request.url || '')) return;
+    const originalJSON = response.json;
+    let receipt;
+    response.json = function (body) {
+      receipt = body?.receipt;
+      return originalJSON.call(this, body);
+    };
+    response.once('finish', () => {
+      if (!receipt) return;
+      appendFileSync(receiptLog, JSON.stringify({
+        responseFinishedAt: Date.now(),
+        status: response.statusCode,
+        operation: request.body,
+        receipt,
+      }) + '\n');
+    });
+  });
+}
 await new Promise((accept, reject) => {
   server.once('listening', accept);
   server.once('error', reject);

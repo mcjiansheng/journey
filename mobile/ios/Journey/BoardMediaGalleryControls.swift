@@ -11,9 +11,9 @@ struct BoardMediaGalleryControls: View {
   var body: some View {
     ZStack(alignment: .bottom) {
       HStack {
-        Button("上一张", systemImage: "chevron.left", action: previous)
+        Button("上一张", systemImage: "chevron.left", action: previous).boardInputExcluded()
         Spacer(minLength: 0)
-        Button("下一张", systemImage: "chevron.right", action: next)
+        Button("下一张", systemImage: "chevron.right", action: next).boardInputExcluded()
       }.labelStyle(.iconOnly).font(.system(size: 14, weight: .semibold))
         .buttonStyle(.plain).foregroundStyle(palette.text)
         .padding(.horizontal, 8).frame(height: size.height)
