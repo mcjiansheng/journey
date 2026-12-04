@@ -5,6 +5,18 @@ import UIKit
 @testable import Journey
 
 struct BoardEditContentTests {
+  @Test func consecutiveEditsInsideOneMillisecondKeepTheirOccurrenceOrder() {
+    let serverTime = 1_796_374_343_000.0
+    let lease = TimeLease(
+      lease: .object(["leaseId": .string("l"), "serverTime": .number(serverTime),
+                      "expiresAt": .number(serverTime + 10_000)]),
+      midpoint: 100, wall: 5_000, uncertainty: 5)
+    let first = lease.clock(uptime: 100.0141, wallTime: 5_014.1)["elapsedMs"].number
+    let second = lease.clock(uptime: 100.0143, wallTime: 5_014.3)["elapsedMs"].number
+    #expect(serverTime + first < serverTime + second)
+    #expect(second - first < 1)
+  }
+
   @Test func creationUsesPublishedWebTemplates() {
     for color in ["yellow", "green", "blue", "pink", "purple", "gray"] {
       let note = BoardEditContent.template(type: "note", color: color)

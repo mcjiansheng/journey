@@ -107,8 +107,9 @@ struct TimeLease {
     let uncertain =
       elapsed < 0 || abs((wallTime - wall) - elapsed) > 2000
       || lease["serverTime"].number + elapsed > lease["expiresAt"].number
+    // Keep distinct edits inside one millisecond ordered by their occurrence time.
     return .object([
-      "leaseId": lease["leaseId"], "elapsedMs": .number(max(0, elapsed.rounded())),
+      "leaseId": lease["leaseId"], "elapsedMs": .number(max(0, elapsed)),
       "uncertaintyMs": .number(uncertainty + ceil(max(0, elapsed) * 0.00005)),
       "uncertain": .bool(uncertain),
     ])
