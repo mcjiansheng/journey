@@ -42,10 +42,6 @@ import Foundation
 
   func beginEditing(_ item: JSON) {
     guard BoardEditContent.canEdit(item) else { return }
-    guard BoardEditContent.noteAllowsPlainEditing(item) else {
-      error = "这张便签带格式，暂请在网页编辑"
-      return
-    }
     select([item.id])
     actionsOpen = false
     editingItem = item
@@ -248,7 +244,7 @@ import Foundation
     } catch { self.error = error.localizedDescription; return false }
   }
 
-  func commitContent(_ id: String, content: JSON) async {
+  func commitContent(_ id: String, content: JSON, noteFontSize: String? = nil) async {
     guard let item = store.activeItems.first(where: { $0.id == id }), !BoardEditContent.isLocked(item) else { return }
     if content["type"].string == "text" && content["text"].string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       do {
@@ -261,9 +257,24 @@ import Foundation
     }
     var patch: [String: JSON] = [:]
     if item["content"] != content { patch["content"] = content }
-    let frame = BoardEditContent.reflow(item, content: content)
+    var measuredItem = item
+    if let noteFontSize, item["style"]["fontSize"].string != noteFontSize {
+      var style = item["style"].dictionary
+      style["fontSize"] = .string(noteFontSize)
+      measuredItem["style"] = .object(style)
+      patch["style"] = measuredItem["style"]
+    }
+    let frame = BoardEditContent.reflow(measuredItem, content: content)
     if frame != item["frame"] { patch["frame"] = frame }
     if !patch.isEmpty { await applyPatches([(id, .object(patch))]) }
+  }
+
+  func toggleNoteChecklist(_ item: JSON, index: Int) async {
+    guard let latest = store.activeItems.first(where: { $0.id == item.id }), !BoardEditContent.isLocked(latest),
+          let html = BoardNoteDocument.togglingChecklist(index, in: BoardNoteTypography.source(latest["content"]))
+    else { return }
+    let content = BoardNoteTypography.content(html)
+    await applyPatches([(item.id, .object(["content": content]))])
   }
 
   func toggleTodo(_ item: JSON, rowID: String) async {

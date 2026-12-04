@@ -35,7 +35,7 @@ struct BoardContentEditor: View {
         } else {
           TextEditor(text: field("text", limit: 500))
             .padding(12).focused($textFocused)
-            .accessibilityLabel(type == "note" ? "便签文字" : "文字")
+            .accessibilityLabel("文字")
             .accessibilityIdentifier("board.editor.text")
         }
       }
