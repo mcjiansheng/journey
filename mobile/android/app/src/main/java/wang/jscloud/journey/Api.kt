@@ -85,6 +85,9 @@ class JourneyApi(val baseUrl: String, cookies: CookieJar) : BoardItemsApi {
         try {
             client.newCall(builder.build()).execute().use { response ->
                 val text = response.body?.string().orEmpty()
+                if (response.isSuccessful && (response.code == 204 || text.isBlank())) {
+                    return JSONObject()
+                }
                 val json =
                     try {
                         JSONObject(text)
@@ -104,6 +107,69 @@ class JourneyApi(val baseUrl: String, cookies: CookieJar) : BoardItemsApi {
             }
         } catch (e: IOException) {
             throw ApiFailure("NETWORK", "连接中断，修改已留在本机")
+        }
+    }
+
+    fun putBinary(path: String, bytes: ByteArray, contentType: String): JSONObject {
+        val builder =
+            Request.Builder()
+                .url(baseUrl.trimEnd('/') + path)
+                .header("Accept", "application/json")
+                .header("Origin", origin)
+                .header("X-CSRF-Token", csrf)
+                .put(bytes.toRequestBody(contentType.toMediaType()))
+        try {
+            client.newCall(builder.build()).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                if (response.isSuccessful && (response.code == 204 || text.isBlank())) {
+                    return JSONObject()
+                }
+                val json =
+                    try {
+                        JSONObject(text)
+                    } catch (_: Exception) {
+                        throw ApiFailure("RECEIPT_UNKNOWN", "服务器回复未能读取，请重试确认", response.code)
+                    }
+                if (!response.isSuccessful) {
+                    val e = json.o("error")
+                    throw ApiFailure(
+                        e.s("code", "HTTP_${response.code}"),
+                        e.s("message", "上传失败"),
+                        response.code,
+                        e.opt("details"),
+                    )
+                }
+                return json
+            }
+        } catch (e: IOException) {
+            throw ApiFailure("NETWORK", "连接中断，上传失败")
+        }
+    }
+
+    fun getBytes(path: String): Pair<ByteArray, String> {
+        val builder =
+            Request.Builder()
+                .url(baseUrl.trimEnd('/') + path)
+                .header("Origin", origin)
+                .get()
+        try {
+            client.newCall(builder.build()).execute().use { response ->
+                val raw = response.body?.bytes() ?: ByteArray(0)
+                if (!response.isSuccessful) {
+                    val json = runCatching { JSONObject(String(raw, Charsets.UTF_8)) }.getOrNull()
+                    val e = json?.o("error")
+                    throw ApiFailure(
+                        e?.s("code", "HTTP_${response.code}") ?: "HTTP_${response.code}",
+                        e?.s("message", "请求失败") ?: "请求失败",
+                        response.code,
+                        e?.opt("details"),
+                    )
+                }
+                val mime = response.header("Content-Type")?.substringBefore(';')?.trim().orEmpty()
+                return raw to mime.ifEmpty { "application/octet-stream" }
+            }
+        } catch (e: IOException) {
+            throw ApiFailure("NETWORK", "连接中断，未能下载素材")
         }
     }
 

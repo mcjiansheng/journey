@@ -30,6 +30,8 @@ sealed class BoardCreateSpec {
     data object Todo : BoardCreateSpec()
     data class Section(val color: String = "blue") : BoardCreateSpec()
     data class Emoji(val char: String) : BoardCreateSpec()
+    data object Gallery : BoardCreateSpec()
+    data class Sticker(val sticker: JSONObject) : BoardCreateSpec()
     data class Widget(val contentFields: JSONObject, val size: String = "M") : BoardCreateSpec()
 }
 
@@ -80,6 +82,40 @@ fun specTemplate(spec: BoardCreateSpec): BoardSpawnTemplate =
                 atBottom = false,
                 autoEdit = false,
             )
+        is BoardCreateSpec.Gallery ->
+            BoardSpawnTemplate(
+                content = obj("type" to "gallery", "images" to JSONArray()),
+                style = obj("ratio" to "4:3"),
+                w = 320.0,
+                h = 240.0,
+                atBottom = false,
+                autoEdit = false,
+            )
+        is BoardCreateSpec.Sticker -> {
+            val st = spec.sticker
+            val side = 140.0
+            val stW = st.d("width", side).takeIf { it > 0.0 } ?: side
+            val stH = st.d("height", side).takeIf { it > 0.0 } ?: side
+            val ratio = stH / stW
+            val w = if (ratio > 1.0) boardJsRound(side / ratio) else side
+            val h = if (ratio > 1.0) side else boardJsRound(side * ratio)
+            BoardSpawnTemplate(
+                content =
+                    obj(
+                        "type" to "image",
+                        "mime" to st.s("mime").ifBlank { "image/png" },
+                        "width" to st.optInt("width", side.toInt()),
+                        "height" to st.optInt("height", side.toInt()),
+                        "animated" to st.optBoolean("animated", false),
+                        "caption" to "",
+                    ),
+                style = obj("frameStyle" to "sticker"),
+                w = w,
+                h = h,
+                atBottom = false,
+                autoEdit = false,
+            )
+        }
         is BoardCreateSpec.Widget -> {
             val base = WIDGET_SIZES[spec.size] ?: (352 to 168)
             val content = obj("type" to "widget").apply { merge(spec.contentFields) }
@@ -225,13 +261,16 @@ fun marqueeHits(
     return hits
 }
 
-/** Port of `sideFrame` in `Board.jsx:1472-1508` for note/text/todo/section. */
-fun sideFrame(
+data class SideResizeResult(val frame: BoardFrame, val ratio: String? = null)
+
+/** Port of `sideFrame` in `Board.jsx:1472-1508` for note/text/todo/section/gallery. */
+fun sideResizeResult(
+    item: JSONObject,
     frame0: BoardFrame,
-    itemType: String,
     side: String,
     localPoint: BoardPoint,
-): BoardFrame {
+): SideResizeResult {
+    val itemType = itemContentObj(item).s("type")
     val minW = MIN_SIDE[itemType] ?: 40.0
     val minH = MIN_SIDE_H[itemType] ?: 40.0
     var w = frame0.w
@@ -241,6 +280,26 @@ fun sideFrame(
     if (side == "s") h = max(minH, localPoint.y - frame0.y)
     if (side == "n") h = max(minH, frame0.y + frame0.h - localPoint.y)
 
+    var ratio: String? = null
+    if (itemType == "gallery") {
+        val frameStyle = itemStyleObj(item).s("frameStyle").ifBlank { "none" }
+        val pad = GALLERY_PADDING[frameStyle] ?: GALLERY_PADDING.getValue("none")
+        val pt = pad[0]
+        val pr = pad[1]
+        val pb = pad[2]
+        val pl = pad[3]
+        val innerW = max(1.0, w - pl - pr)
+        val innerH = max(1.0, h - pt - pb)
+        val snapped = snapRatio(innerW / innerH)
+        ratio = snapped
+        val r = ratioNumber(snapped)
+        if (side == "e" || side == "w") {
+            w = boardJsRound(innerH * r + pl + pr)
+        } else {
+            h = boardJsRound(innerW / r + pt + pb)
+        }
+    }
+
     val next =
         frame0.copy(
             w = boardJsRound(w),
@@ -248,8 +307,22 @@ fun sideFrame(
             x = if (side == "w") boardJsRound(frame0.x + frame0.w - w) else frame0.x,
             y = if (side == "n") boardJsRound(frame0.y + frame0.h - h) else frame0.y,
         )
-    return keepAnchor(frame0, next, side)
+    return SideResizeResult(frame = keepAnchor(frame0, next, side), ratio = ratio)
 }
+
+/** Port of `sideFrame` in `Board.jsx:1472-1508` for note/text/todo/section. */
+fun sideFrame(
+    frame0: BoardFrame,
+    itemType: String,
+    side: String,
+    localPoint: BoardPoint,
+): BoardFrame =
+    sideResizeResult(
+        item = obj("content" to obj("type" to itemType)),
+        frame0 = frame0,
+        side = side,
+        localPoint = localPoint,
+    ).frame
 
 /** Port of `gresize` in `Board.jsx:1615-1640`. */
 fun groupResizeFrames(
@@ -339,9 +412,11 @@ fun transformDimLabel(
     liveFrame: BoardFrame,
     angleLabel: String? = null,
     reshapeSize: String? = null,
+    galleryRatio: String? = null,
 ): String {
     if (angleLabel != null) return angleLabel
     if (reshapeSize != null) return BOARD_WIDGET_SIZE_NAMES[reshapeSize] ?: reshapeSize
+    if (galleryRatio != null) return galleryRatio
     val type = itemContentObj(item).s("type")
     return when (type) {
         "widget" -> {
@@ -469,11 +544,11 @@ fun boardVariantsFor(item: JSONObject?): List<Pair<String, String>>? {
     return b3VariantsFor(item)
 }
 
-/** Pop-up mode for 「外观与样式…」 across B3 + B7 widgets (`"style"`, `"color"`, or `null`). */
+/** Pop-up mode for 「外观与样式…」 across B3 + B5 frames + B7 widgets (`"style"`, `"color"`, or `null`). */
 fun boardLookPopFor(items: List<JSONObject>): String? {
     if (items.isEmpty() || items.all(::itemLocked)) return null
     val one = if (items.size == 1) items.first() else null
-    if (one != null && (boardVariantsFor(one) != null || isMapWidget(one))) return "style"
+    if (one != null && (boardVariantsFor(one) != null || framesFor(one) != null || isMapWidget(one))) return "style"
     if (items.all { itemContentObj(it).s("type") in COLORABLE_TYPES }) return "color"
     return null
 }

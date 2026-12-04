@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
@@ -250,6 +251,34 @@ fun BoardWidgetLibraryTab(
                                     dark = dark,
                                 )
                                 Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.text)
+                            }
+                        }
+                    }
+                }
+
+                Text("新建", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.muted)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clickable { onSelectSpec(BoardCreateSpec.Gallery) }
+                                .semantics {
+                                    testTag = "board-add-gallery"
+                                    contentDescription = "添加图库"
+                                },
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.border),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Outlined.Collections, contentDescription = null, tint = palette.primary, modifier = Modifier.size(20.dp))
+                            Column {
+                                Text("图库", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                                Text("先选多张照片，再放进同框图集", fontSize = 11.5.sp, color = palette.muted)
                             }
                         }
                     }

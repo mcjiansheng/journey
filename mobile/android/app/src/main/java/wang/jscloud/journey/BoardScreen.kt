@@ -1,8 +1,16 @@
 package wang.jscloud.journey
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,11 +30,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +55,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
@@ -53,6 +64,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -68,13 +80,21 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import java.io.File
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 fun boardWorldDensity(density: Float): Density = Density(density = density, fontScale = 1f)
@@ -97,6 +117,7 @@ private sealed class HandleGesture {
         val item: JSONObject,
         val side: String,
         val frame0: BoardFrame,
+        var ratio: String? = null,
     ) : HandleGesture()
 
     data class WidgetReshape(
@@ -168,6 +189,7 @@ fun BoardScreen(store: JourneyStore) {
 
     var liveFrames by remember(tripId, boardId) { mutableStateOf<Map<String, BoardFrame>>(emptyMap()) }
     var liveSizes by remember(tripId, boardId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var liveRatios by remember(tripId, boardId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var liveGuides by remember(tripId, boardId) { mutableStateOf<List<SnapGuide>>(emptyList()) }
     var liveAngleLabel by remember(tripId, boardId) { mutableStateOf<String?>(null) }
     var liveGroupAngleLabel by remember(tripId, boardId) { mutableStateOf<String?>(null) }
@@ -175,6 +197,14 @@ fun BoardScreen(store: JourneyStore) {
     var handleGesture by remember(tripId, boardId) { mutableStateOf<HandleGesture?>(null) }
     var marqueeRect by remember(tripId, boardId) { mutableStateOf<BoardRect?>(null) }
     var measuredTextSizes by remember(tripId, boardId) { mutableStateOf<Map<String, BoardSize>>(emptyMap()) }
+    var galleryIndices by remember(tripId, boardId) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var uploads by remember(tripId, boardId) { mutableStateOf<List<BoardUploadPlaceholder>>(emptyList()) }
+    var stickerUploadingCount by remember(tripId, boardId) { mutableIntStateOf(0) }
+    var showImageSourceSheet by remember(tripId, boardId) { mutableStateOf(false) }
+    var pendingUploadAt by remember(tripId, boardId) { mutableStateOf<BoardPoint?>(null) }
+    var pendingGalleryTargetId by remember(tripId, boardId) { mutableStateOf<String?>(null) }
+    var pendingGalleryAt by remember(tripId, boardId) { mutableStateOf<BoardPoint?>(null) }
+    var pendingCameraFile by remember(tripId, boardId) { mutableStateOf<File?>(null) }
     var toast by remember(tripId, boardId) { mutableStateOf<BoardToastBanner?>(null) }
     var toastSeq by remember { mutableLongStateOf(0L) }
     var schedulePlaceDialogItem by remember(tripId, boardId) { mutableStateOf<JSONObject?>(null) }
@@ -438,6 +468,381 @@ fun BoardScreen(store: JourneyStore) {
         }
     }
 
+    fun startImageUpload(
+        picked: BoardPickedImage,
+        placeholder: BoardUploadPlaceholder? = null,
+        at: BoardPoint? = null,
+    ) {
+        val id = placeholder?.id ?: UUID.randomUUID().toString()
+        val frame =
+            placeholder?.frame
+                ?: spawnAt(240.0, 180.0, at, stageSize, BoardInsets(), view, latestActiveItems).let {
+                    BoardFrame(it.x, it.y, 240.0, 180.0)
+                }
+        uploads =
+            uploads.filterNot { it.id == id } +
+                BoardUploadPlaceholder(
+                    id = id,
+                    frame = frame,
+                    status = "uploading",
+                    message = "正在上传…",
+                    retrySource = picked,
+                )
+        scope.launch(Dispatchers.IO) {
+            try {
+                val res = uploadBoardAsset(store.api, tripId, picked, keepAlpha = true)
+                withContext(Dispatchers.Main) {
+                    if (res.converted) showToast("动图超过 5MB，已转成静态图片")
+                    uploads = uploads.filterNot { it.id == id }
+                }
+                store.launch {
+                    val spec = buildImageItemSpec(res, frame, store.boardSync.activeItems)
+                    val created = store.boardSync.addBoardItem(spec)
+                    val newId = created.s("id")
+                    withContext(Dispatchers.Main) {
+                        history.push(BoardHistoryEntry.Add(listOf(newId)))
+                        historyVersion += 1
+                        selectedIds = setOf(newId)
+                    }
+                }
+            } catch (err: Exception) {
+                withContext(Dispatchers.Main) {
+                    uploads =
+                        uploads.map {
+                            if (it.id == id) {
+                                it.copy(
+                                    status = "failed",
+                                    message = err.message ?: "上传失败",
+                                    retrySource = picked,
+                                )
+                            } else {
+                                it
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    fun onPickedImagesForBoard(picked: List<BoardPickedImage>, at: BoardPoint? = null) {
+        val list = picked.take(BOARD_IMAGE_MAX_BATCH)
+        if (list.isEmpty()) return
+        val mid =
+            at
+                ?: if (stageSize.w > 0.0 && stageSize.h > 0.0) {
+                    val a = visibleArea(stageSize, BoardInsets())
+                    toWorld(BoardPoint(a.x + a.w / 2.0, a.y + a.h / 2.0), view)
+                } else {
+                    null
+                }
+        list.forEachIndexed { idx, img ->
+            val itemAt =
+                if (idx == 0 && at == null) null
+                else mid?.let { BoardPoint(it.x + idx * 28.0, it.y + idx * 28.0) }
+            startImageUpload(img, null, itemAt)
+        }
+    }
+
+    fun onGalleryPicked(
+        picked: List<BoardPickedImage>,
+        targetItemId: String? = null,
+        at: BoardPoint? = null,
+    ) {
+        val list = picked.take(BOARD_GALLERY_MAX_IMAGES)
+        if (list.isEmpty()) return
+        val placeholderId = if (targetItemId == null) UUID.randomUUID().toString() else null
+        val placeholderFrame =
+            if (placeholderId != null) {
+                spawnAt(320.0, 320.0, at, stageSize, BoardInsets(), view, latestActiveItems).let {
+                    BoardFrame(it.x, it.y, 320.0, 320.0)
+                }
+            } else {
+                null
+            }
+        if (placeholderId != null && placeholderFrame != null) {
+            uploads =
+                uploads +
+                    BoardUploadPlaceholder(
+                        id = placeholderId,
+                        frame = placeholderFrame,
+                        status = "uploading",
+                        message = "正在上传…",
+                    )
+        }
+        scope.launch(Dispatchers.IO) {
+            val uploaded = mutableListOf<UploadedBoardAsset>()
+            var lastErr: Exception? = null
+            for (img in list) {
+                try {
+                    uploaded.add(uploadBoardAsset(store.api, tripId, img, keepAlpha = true))
+                } catch (err: Exception) {
+                    lastErr = err
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (placeholderId != null) {
+                    uploads = uploads.filterNot { it.id == placeholderId }
+                }
+                if (lastErr != null) {
+                    val prefix = if (uploaded.isNotEmpty()) "部分" else ""
+                    showToast("${prefix}图片上传失败：${lastErr?.message ?: ""}")
+                }
+            }
+            if (uploaded.isEmpty()) return@launch
+            if (targetItemId != null) {
+                val target = latestItemsById[targetItemId] ?: return@launch
+                val content = itemContentObj(target)
+                val nextImages =
+                    (content.a("images").rows() + uploaded.map(::buildGalleryImageEntry))
+                        .take(BOARD_GALLERY_MAX_IMAGES)
+                withContext(Dispatchers.Main) {
+                    applyPatches(
+                        listOf(
+                            targetItemId to
+                                obj("content" to content.copyJson().apply { put("images", JSONArray(nextImages)) })
+                        )
+                    )
+                }
+                return@launch
+            }
+            val pt = placeholderFrame ?: return@launch
+            store.launch {
+                val spec = buildGalleryItemSpec(uploaded, BoardPoint(pt.x, pt.y), store.boardSync.activeItems)
+                val created = store.boardSync.addBoardItem(spec)
+                val newId = created.s("id")
+                withContext(Dispatchers.Main) {
+                    history.push(BoardHistoryEntry.Add(listOf(newId)))
+                    historyVersion += 1
+                    selectedIds = setOf(newId)
+                }
+            }
+        }
+    }
+
+    fun uploadCustomStickers(picked: List<BoardPickedImage>) {
+        if (picked.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            for (img in picked) {
+                withContext(Dispatchers.Main) { stickerUploadingCount += 1 }
+                try {
+                    val processed =
+                        processImageBytes(
+                            rawBytes = img.bytes,
+                            declaredMime = img.mime,
+                            fileName = img.fileName,
+                            keepAlpha = true,
+                            rawSizeBytes = img.reportedSizeBytes,
+                        )
+                    val stickerId = UUID.randomUUID().toString()
+                    val sticker =
+                        store.api.putBinary(
+                            "/api/me/stickers/${JourneyApi.encode(stickerId)}?w=${processed.width}&h=${processed.height}",
+                            processed.fullBytes,
+                            processed.fullMime,
+                        )
+                    withContext(Dispatchers.Main) {
+                        val sid = sticker.s("id")
+                        store.updateLocalStickers(listOf(sticker) + store.accountStickers().filter { it.s("id") != sid })
+                    }
+                } catch (err: Exception) {
+                    withContext(Dispatchers.Main) {
+                        showToast(err.message ?: "表情上传失败")
+                    }
+                } finally {
+                    withContext(Dispatchers.Main) { stickerUploadingCount = max(0, stickerUploadingCount - 1) }
+                }
+            }
+        }
+    }
+
+    fun removeCustomSticker(id: String) {
+        store.updateLocalStickers(store.accountStickers().filter { it.s("id") != id })
+        scope.launch(Dispatchers.IO) {
+            try {
+                store.api.request("/api/me/stickers/${JourneyApi.encode(id)}", "DELETE")
+            } catch (err: Exception) {
+                withContext(Dispatchers.Main) { showToast(err.message ?: "删除表情失败") }
+            }
+        }
+    }
+
+    fun placeCustomSticker(sticker: JSONObject, at: BoardPoint? = null) {
+        val tmpl = specTemplate(BoardCreateSpec.Sticker(sticker))
+        val pt = spawnAt(tmpl.w, tmpl.h, at, stageSize, BoardInsets(), view, latestActiveItems)
+        val uid = UUID.randomUUID().toString()
+        uploads =
+            uploads +
+                BoardUploadPlaceholder(
+                    id = uid,
+                    frame = BoardFrame(pt.x, pt.y, tmpl.w, tmpl.h),
+                    status = "uploading",
+                    message = "正在上传…",
+                )
+        scope.launch(Dispatchers.IO) {
+            try {
+                val (bytes, fetchedMime) = store.api.getBytes("/api/me/stickers/${JourneyApi.encode(sticker.s("id"))}")
+                val mime = sticker.s("mime").ifBlank { fetchedMime }.ifBlank { "image/png" }
+                val ext = mime.substringAfter('/', "png")
+                val picked = BoardPickedImage(bytes, mime, "sticker.$ext")
+                val uploaded = uploadBoardAsset(store.api, tripId, picked, keepAlpha = true)
+                store.launch {
+                    val data = buildStickerItemData(uploaded, sticker, pt, store.boardSync.activeItems)
+                    val created = store.boardSync.addBoardItem(data)
+                    val newId = created.s("id")
+                    withContext(Dispatchers.Main) {
+                        history.push(BoardHistoryEntry.Add(listOf(newId)))
+                        historyVersion += 1
+                        selectedIds = setOf(newId)
+                    }
+                }
+            } catch (err: Exception) {
+                withContext(Dispatchers.Main) {
+                    showToast(err.message ?: "表情贴到白板失败")
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    uploads = uploads.filterNot { it.id == uid }
+                }
+            }
+        }
+    }
+
+    fun saveImageToStickers(item: JSONObject) {
+        val c = itemContentObj(item)
+        val assetId = c.s("assetId")
+        if (c.s("type") != "image" || assetId.isEmpty()) return
+        val itemTripId = item.s("tripId").ifBlank { tripId }
+        val w = c.optInt("width", 200).coerceAtLeast(1)
+        val h = c.optInt("height", 200).coerceAtLeast(1)
+        scope.launch(Dispatchers.IO) {
+            try {
+                val sticker =
+                    store.api.request(
+                        "/api/trips/${JourneyApi.encode(itemTripId)}/assets/${JourneyApi.encode(assetId)}/to-stickers?w=$w&h=$h",
+                        "POST",
+                    )
+                withContext(Dispatchers.Main) {
+                    if (sticker.optBoolean("duplicate", false)) {
+                        showToast("已经在我的表情里了")
+                    } else {
+                        val sid = sticker.s("id")
+                        store.updateLocalStickers(listOf(sticker) + store.accountStickers().filter { it.s("id") != sid })
+                        showToast("已收藏到我的表情，所有旅程都能用")
+                    }
+                }
+            } catch (err: Exception) {
+                withContext(Dispatchers.Main) {
+                    showToast(err.message ?: "收藏失败，请稍后重试")
+                }
+            }
+        }
+    }
+
+    val imageAlbumLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.PickMultipleVisualMedia(BOARD_IMAGE_MAX_BATCH)
+        ) { uris: List<Uri> ->
+            val at = pendingUploadAt
+            pendingUploadAt = null
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch(Dispatchers.IO) {
+                val picked = uris.mapNotNull { readPickedImageFromUri(context.contentResolver, it) }
+                withContext(Dispatchers.Main) { onPickedImagesForBoard(picked, at) }
+            }
+        }
+
+    val galleryAlbumLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.PickMultipleVisualMedia(BOARD_GALLERY_MAX_IMAGES)
+        ) { uris: List<Uri> ->
+            val targetId = pendingGalleryTargetId
+            val at = pendingGalleryAt
+            pendingGalleryTargetId = null
+            pendingGalleryAt = null
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch(Dispatchers.IO) {
+                val picked = uris.mapNotNull { readPickedImageFromUri(context.contentResolver, it) }
+                withContext(Dispatchers.Main) { onGalleryPicked(picked, targetId, at) }
+            }
+        }
+
+    val stickerAlbumLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.PickMultipleVisualMedia(BOARD_IMAGE_MAX_BATCH)
+        ) { uris: List<Uri> ->
+            if (uris.isEmpty()) return@rememberLauncherForActivityResult
+            scope.launch(Dispatchers.IO) {
+                val picked = uris.mapNotNull { readPickedImageFromUri(context.contentResolver, it) }
+                withContext(Dispatchers.Main) { uploadCustomStickers(picked) }
+            }
+        }
+
+    val takePictureLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val file = pendingCameraFile
+            val at = pendingUploadAt
+            pendingCameraFile = null
+            pendingUploadAt = null
+            if (!success || file == null || !file.exists()) return@rememberLauncherForActivityResult
+            scope.launch(Dispatchers.IO) {
+                val bytes = runCatching { file.readBytes() }.getOrNull()
+                runCatching { file.delete() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val mime = sniffImageMime(bytes) ?: "image/jpeg"
+                    val picked = BoardPickedImage(bytes, mime, "camera.jpg")
+                    withContext(Dispatchers.Main) { startImageUpload(picked, null, at) }
+                }
+            }
+        }
+
+    fun startCameraCapture() {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "capture-${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        pendingCameraFile = file
+        takePictureLauncher.launch(uri)
+    }
+
+    val cameraPermLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                startCameraCapture()
+            } else {
+                pendingUploadAt = null
+                showToast("需要相机权限才能拍照")
+            }
+        }
+
+    fun launchImagePicker(at: BoardPoint? = null) {
+        val hooked = BoardMediaTestHooks.pickHandler?.invoke("image", BOARD_IMAGE_MAX_BATCH)
+        if (hooked != null) {
+            onPickedImagesForBoard(hooked, at)
+            return
+        }
+        pendingUploadAt = at
+        showImageSourceSheet = true
+    }
+
+    fun launchGalleryPicker(targetItemId: String? = null, at: BoardPoint? = null) {
+        val hooked = BoardMediaTestHooks.pickHandler?.invoke("gallery", BOARD_GALLERY_MAX_IMAGES)
+        if (hooked != null) {
+            onGalleryPicked(hooked, targetItemId, at)
+            return
+        }
+        pendingGalleryTargetId = targetItemId
+        pendingGalleryAt = at
+        galleryAlbumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    fun launchStickerUploadPicker() {
+        val hooked = BoardMediaTestHooks.pickHandler?.invoke("sticker", BOARD_IMAGE_MAX_BATCH)
+        if (hooked != null) {
+            uploadCustomStickers(hooked)
+            return
+        }
+        stickerAlbumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
     fun openEditor(item: JSONObject) {
         val content = itemContentObj(item)
         val type = content.s("type")
@@ -446,7 +851,7 @@ fun BoardScreen(store: JourneyStore) {
             return
         }
         if (itemLocked(item)) return
-        if (type in setOf("note", "text", "todo", "section")) {
+        if (type in setOf("note", "text", "todo", "gallery", "section")) {
             menuJob?.cancel()
             actionsOpen = false
             actionsPop = null
@@ -456,16 +861,27 @@ fun BoardScreen(store: JourneyStore) {
     }
 
     fun createFromSpec(spec: BoardCreateSpec, at: BoardPoint? = null) {
-        if (spec is BoardCreateSpec.Emoji) {
-            recentEmoji = recordRecentEmoji(recentEmoji, spec.char)
-            BoardLocalPrefs.saveRecentEmoji(context, recentEmoji)
-        }
-        val data = buildCreateItemData(spec, at, stageSize, BoardInsets(), view, allActiveItems)
-        val template = specTemplate(spec)
         tool = BoardTool.SELECT
         panelOpen = false
         actionsOpen = false
         actionsPop = null
+        when (spec) {
+            is BoardCreateSpec.Gallery -> {
+                launchGalleryPicker(targetItemId = null, at = at)
+                return
+            }
+            is BoardCreateSpec.Sticker -> {
+                placeCustomSticker(spec.sticker, at)
+                return
+            }
+            is BoardCreateSpec.Emoji -> {
+                recentEmoji = recordRecentEmoji(recentEmoji, spec.char)
+                BoardLocalPrefs.saveRecentEmoji(context, recentEmoji)
+            }
+            else -> Unit
+        }
+        val data = buildCreateItemData(spec, at, stageSize, BoardInsets(), view, allActiveItems)
+        val template = specTemplate(spec)
         store.launch {
             val created = store.boardSync.addBoardItem(data)
             val newId = created.s("id")
@@ -624,14 +1040,24 @@ fun BoardScreen(store: JourneyStore) {
         remember(displayItems, view, stageSize) {
             filterVisibleItems(displayItems, view, stageSize)
         }
+    val eligibleGifIds =
+        remember(visibleItems, view, stageSize, galleryIndices) {
+            selectEligibleGifIds(
+                visibleItems = visibleItems,
+                view = view,
+                stage = stageSize,
+                galleryIndices = galleryIndices,
+            )
+        }
     val playingGifIds =
-        remember(visibleItems, view, stageSize, palette.reducedMotion, manualPlayGifs) {
+        remember(visibleItems, view, stageSize, palette.reducedMotion, manualPlayGifs, galleryIndices) {
             selectPlayingGifIds(
                 visibleItems = visibleItems,
                 view = view,
                 stage = stageSize,
                 reducedMotion = palette.reducedMotion,
                 manualPlayIds = manualPlayGifs,
+                galleryIndices = galleryIndices,
             )
         }
 
@@ -648,13 +1074,19 @@ fun BoardScreen(store: JourneyStore) {
     val selectionBounds = remember(selectedFrames) { groupBounds(selectedFrames) }
 
     val dimLabel =
-        remember(selectedItems, liveFrames, liveSizes, liveAngleLabel, gestureActive) {
+        remember(selectedItems, liveFrames, liveSizes, liveRatios, liveAngleLabel, gestureActive) {
             if (!gestureActive || selectedItems.size != 1) null
             else {
                 val one = selectedItems.first()
                 val id = one.s("id")
                 val lf = liveFrames[id] ?: itemBoardFrameWithRotation(one)
-                transformDimLabel(one, lf, liveAngleLabel, reshapeSize = liveSizes[id])
+                transformDimLabel(
+                    item = one,
+                    liveFrame = lf,
+                    angleLabel = liveAngleLabel,
+                    reshapeSize = liveSizes[id],
+                    galleryRatio = liveRatios[id],
+                )
             }
         }
 
@@ -773,8 +1205,11 @@ fun BoardScreen(store: JourneyStore) {
             }
             is HandleGesture.SingleSide -> {
                 val cur = toLocal(worldPt, g.frame0)
-                val next = sideFrame(g.frame0, itemContentObj(g.item).s("type"), g.side, cur)
-                liveFrames = mapOf(g.item.s("id") to next)
+                val res = sideResizeResult(g.item, g.frame0, g.side, cur)
+                g.ratio = res.ratio
+                val gid = g.item.s("id")
+                liveFrames = mapOf(gid to res.frame)
+                liveRatios = if (res.ratio != null) mapOf(gid to res.ratio) else emptyMap()
                 liveAngleLabel = null
             }
             is HandleGesture.WidgetReshape -> {
@@ -844,6 +1279,12 @@ fun BoardScreen(store: JourneyStore) {
                                 put("size", g.sizeCode)
                             }
                         patch.put("style", nextStyle)
+                    } else if (g is HandleGesture.SingleSide && g.ratio != null) {
+                        val nextStyle =
+                            (patch.optJSONObject("style") ?: itemStyleObj(it).copyJson()).apply {
+                                put("ratio", g.ratio)
+                            }
+                        patch.put("style", nextStyle)
                     }
                     id to patch
                 }
@@ -851,6 +1292,7 @@ fun BoardScreen(store: JourneyStore) {
         }
         liveFrames = emptyMap()
         liveSizes = emptyMap()
+        liveRatios = emptyMap()
         liveAngleLabel = null
         liveGroupAngleLabel = null
         gestureActive = false
@@ -860,6 +1302,7 @@ fun BoardScreen(store: JourneyStore) {
         handleGesture = null
         liveFrames = emptyMap()
         liveSizes = emptyMap()
+        liveRatios = emptyMap()
         liveAngleLabel = null
         liveGroupAngleLabel = null
         gestureActive = false
@@ -879,6 +1322,63 @@ fun BoardScreen(store: JourneyStore) {
         if (!locked) {
             if (type in setOf("note", "text", "todo", "section")) {
                 actions.add(CustomAccessibilityAction("编辑") { openEditor(cur()); true })
+            }
+            if (type == "gallery") {
+                actions.add(CustomAccessibilityAction("调整显示") { openEditor(cur()); true })
+                actions.add(CustomAccessibilityAction("添加图片") { launchGalleryPicker(targetItemId = id); true })
+                val gImages = content.a("images").rows()
+                if (gImages.size > 1) {
+                    actions.add(
+                        CustomAccessibilityAction("上一张") {
+                            val idx = galleryIndices[id] ?: 0
+                            galleryIndices = galleryIndices + (id to ((idx - 1 + gImages.size) % gImages.size))
+                            true
+                        }
+                    )
+                    actions.add(
+                        CustomAccessibilityAction("下一张") {
+                            val idx = galleryIndices[id] ?: 0
+                            galleryIndices = galleryIndices + (id to ((idx + 1) % gImages.size))
+                            true
+                        }
+                    )
+                }
+                val curRatio = itemStyleObj(item).s("ratio").ifBlank { "4:3" }
+                val rIdx = GALLERY_SNAP_RATIOS.indexOf(curRatio)
+                val nextRatio = GALLERY_SNAP_RATIOS[(rIdx + 1) % GALLERY_SNAP_RATIOS.size]
+                actions.add(
+                    CustomAccessibilityAction("切换比例为 $nextRatio") {
+                        val latest = cur()
+                        val f0 = itemBoardFrameWithRotation(latest)
+                        val st0 = itemStyleObj(latest)
+                        val fs = st0.s("frameStyle").ifBlank { "none" }
+                        val sz = galleryFrameSize(f0.w, nextRatio, fs)
+                        applyPatches(
+                            listOf(
+                                id to
+                                    obj(
+                                        "style" to st0.copyJson().apply { put("ratio", nextRatio) },
+                                        "frame" to f0.copy(w = sz.w, h = sz.h).toJson(),
+                                    )
+                            )
+                        )
+                        true
+                    }
+                )
+            }
+            if (type == "image" && content.s("assetId").isNotEmpty()) {
+                actions.add(CustomAccessibilityAction("收藏到我的表情") { saveImageToStickers(cur()); true })
+            }
+            val lookPop = boardLookPopFor(listOf(item))
+            if (lookPop != null) {
+                actions.add(
+                    CustomAccessibilityAction("外观与样式") {
+                        selectedIds = setOf(id)
+                        actionsPop = lookPop
+                        actionsOpen = true
+                        true
+                    }
+                )
             }
             if (type == "widget" && kind == "place" && cur().s("linkedActivityId").isEmpty()) {
                 actions.add(CustomAccessibilityAction("加入行程") { schedulePlaceDialogItem = cur(); true })
@@ -1290,9 +1790,15 @@ fun BoardScreen(store: JourneyStore) {
                                             zoom = view.k.toFloat(),
                                             designColors = designColors,
                                             playingGifIds = playingGifIds,
+                                            eligibleGifIds = eligibleGifIds,
                                             reducedMotion = palette.reducedMotion,
                                             onManualPlayGif = { id -> manualPlayGifs = manualPlayGifs + id },
                                             onOneShotGifComplete = { id -> manualPlayGifs = manualPlayGifs - id },
+                                            galleryIndex = galleryIndices[itemId] ?: 0,
+                                            onGalleryIndexChange = { nextIdx ->
+                                                galleryIndices = galleryIndices + (itemId to nextIdx)
+                                            },
+                                            onGalleryAddImages = { launchGalleryPicker(targetItemId = itemId) },
                                             selected = itemId in selectedIds,
                                             marqueeActive = tool == BoardTool.MARQUEE,
                                             onTodoToggle = { nextContent ->
@@ -1337,6 +1843,85 @@ fun BoardScreen(store: JourneyStore) {
                                     y = (f.y * density).roundToInt(),
                                     zIndex = index.toFloat(),
                                 )
+                            }
+                        }
+                    }
+
+                    uploads.forEach { u ->
+                        key(u.id) {
+                            val uFrame = u.frame
+                            val isFailed = u.status == "failed"
+                            val bgColor =
+                                if (palette.reducedTransparency) designColors.surface
+                                else designColors.surface.copy(alpha = 0.88f)
+                            val borderColor = if (isFailed) palette.danger else palette.border
+                            Box(
+                                modifier =
+                                    Modifier.zIndex(99990f)
+                                        .layout { measurable, _ ->
+                                            val wPx = max(1, (uFrame.w * density).roundToInt())
+                                            val hPx = max(1, (uFrame.h * density).roundToInt())
+                                            val placeable = measurable.measure(Constraints.fixed(wPx, hPx))
+                                            layout(1, 1) {
+                                                placeable.place(
+                                                    x = (uFrame.x * density).roundToInt(),
+                                                    y = (uFrame.y * density).roundToInt(),
+                                                )
+                                            }
+                                        }
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(bgColor, RoundedCornerShape(12.dp))
+                                        .border(1.5.dp, borderColor, RoundedCornerShape(12.dp))
+                                        .padding(10.dp)
+                                        .semantics {
+                                            testTag =
+                                                if (isFailed) "board-upload-placeholder-failed"
+                                                else "board-upload-placeholder"
+                                        },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (!isFailed) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(26.dp),
+                                            strokeWidth = 2.5.dp,
+                                            color = palette.primary,
+                                        )
+                                        Text(
+                                            text = u.message.ifBlank { "正在上传…" },
+                                            color = palette.muted,
+                                            fontSize = 12.sp,
+                                        )
+                                    } else {
+                                        Text(
+                                            text = "上传失败 · ${u.message}",
+                                            color = palette.danger,
+                                            fontSize = 12.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (u.retrySource != null) {
+                                                OutlinedButton(
+                                                    onClick = { startImageUpload(u.retrySource, u, null) },
+                                                    modifier = Modifier.height(30.dp).semantics { testTag = "board-upload-retry" },
+                                                ) {
+                                                    Text("重试", fontSize = 12.sp)
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = { uploads = uploads.filterNot { it.id == u.id } },
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.danger),
+                                                modifier = Modifier.height(30.dp).semantics { testTag = "board-upload-remove" },
+                                            ) {
+                                                Text("移除", fontSize = 12.sp)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1402,6 +1987,8 @@ fun BoardScreen(store: JourneyStore) {
                 onEdit = { item -> openEditor(item) },
                 onOpenTarget = { item -> openWidgetTarget(item) },
                 onSchedulePlace = { item -> schedulePlaceDialogItem = item },
+                onGalleryAdd = { item -> launchGalleryPicker(targetItemId = item.s("id")) },
+                onSaveSticker = { item -> saveImageToStickers(item) },
                 onColor = { colorId ->
                     val changes =
                         unlockedSelected
@@ -1417,6 +2004,22 @@ fun BoardScreen(store: JourneyStore) {
                             .filter { boardVariantsFor(it) != null }
                             .map { it ->
                                 it.s("id") to obj("style" to itemStyleObj(it).copyJson().apply { put("variant", variantId) })
+                            }
+                    applyPatches(changes)
+                },
+                onFrameStyle = { frameStyleId ->
+                    val changes =
+                        unlockedSelected
+                            .filter { framesFor(it) != null }
+                            .map { it ->
+                                val st = itemStyleObj(it).copyJson().apply { put("frameStyle", frameStyleId) }
+                                val patch = obj("style" to st)
+                                if (itemContentObj(it).s("type") == "gallery") {
+                                    val f0 = itemBoardFrameWithRotation(it)
+                                    val sz = galleryFrameSize(f0.w, st.s("ratio").ifBlank { "4:3" }, frameStyleId)
+                                    patch.put("frame", f0.copy(w = sz.w, h = sz.h).toJson())
+                                }
+                                it.s("id") to patch
                             }
                     applyPatches(changes)
                 },
@@ -1620,6 +2223,7 @@ fun BoardScreen(store: JourneyStore) {
                     deletionsOpen = false
                     panelOpen = !panelOpen
                 },
+                onPickImages = { launchImagePicker(null) },
                 onUndo = ::performUndo,
                 onRedo = ::performRedo,
                 palette = palette,
@@ -1636,9 +2240,12 @@ fun BoardScreen(store: JourneyStore) {
             hasActiveItems = allActiveItems.isNotEmpty(),
             onDismiss = { contextMenu = null },
             onAddSpecAt = { spec, worldPt -> createFromSpec(spec, worldPt) },
+            onPickImagesAt = { worldPt -> launchImagePicker(worldPt) },
             onSelectAll = ::selectAllItems,
             onFitContent = ::fitContent,
             onEdit = { item -> openEditor(item) },
+            onGalleryAdd = { item -> launchGalleryPicker(targetItemId = item.s("id")) },
+            onSaveSticker = { item -> saveImageToStickers(item) },
             onOpenTarget = { item -> openWidgetTarget(item) },
             onOpenLookPop = { pop ->
                 menuJob?.cancel()
@@ -1663,15 +2270,39 @@ fun BoardScreen(store: JourneyStore) {
         )
     }
 
-    // Sticker & Widget library sheet (Widget / Note / Emoji)
+    // Sticker & Widget library sheet (Widget / Note / Emoji + My Stickers)
     if (panelOpen) {
         BoardStickerSheet(
             snapshot = store.snapshot,
             store = store,
+            tripId = tripId,
             recentEmoji = recentEmoji,
+            stickers = store.accountStickers(),
+            stickerUploading = stickerUploadingCount > 0,
+            onUploadSticker = ::launchStickerUploadPicker,
+            onRemoveSticker = ::removeCustomSticker,
             onSelectSpec = { spec -> createFromSpec(spec, null) },
             onDismiss = { panelOpen = false },
             designColors = designColors,
+            palette = palette,
+        )
+    }
+
+    if (showImageSourceSheet) {
+        BoardImageSourceSheet(
+            onPickAlbum = {
+                imageAlbumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onTakePhoto = {
+                val granted =
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                        PackageManager.PERMISSION_GRANTED
+                if (granted) startCameraCapture()
+                else cameraPermLauncher.launch(Manifest.permission.CAMERA)
+            },
+            onDismiss = {
+                showImageSourceSheet = false
+            },
             palette = palette,
         )
     }
@@ -1795,6 +2426,24 @@ fun BoardScreen(store: JourneyStore) {
                         }
                     },
                     onDismiss = { editingId = null },
+                    palette = palette,
+                )
+            }
+            "gallery" -> {
+                BoardGalleryEditSheet(
+                    item = editingItem,
+                    store = store,
+                    tripId = tripId,
+                    initialIndex = galleryIndices[editId] ?: 0,
+                    onIndexChange = { nextIdx ->
+                        galleryIndices = galleryIndices + (editId to nextIdx)
+                    },
+                    onCommitContent = { nextContent ->
+                        applyPatches(listOf(editId to obj("content" to nextContent)))
+                    },
+                    onAddImages = { launchGalleryPicker(targetItemId = editId) },
+                    onDismiss = { editingId = null },
+                    designColors = designColors,
                     palette = palette,
                 )
             }

@@ -183,6 +183,75 @@ class BoardDisplayTest {
     }
 
     @Test
+    fun gif2026RulingChecksOnlyCurrentGalleryPhotoAndRestrictsReducedMotionEligibility() {
+        val view = BoardViewport(x = 0.0, y = 0.0, k = 1.0)
+        val stage = BoardSize(400.0, 800.0)
+        val gallery =
+            boardItem(
+                id = "gal-1",
+                type = "gallery",
+                frame = obj("x" to 80, "y" to 250, "w" to 240, "h" to 180),
+                extraContent =
+                    obj(
+                        "images" to
+                            JSONArray(
+                                listOf(
+                                    obj("assetId" to "s-0", "mime" to "image/png", "animated" to false),
+                                    obj("assetId" to "g-1", "mime" to "image/gif", "animated" to true),
+                                )
+                            )
+                    ),
+            )
+        val gifs =
+            (0 until 15).map { idx ->
+                boardItem(
+                    id = "gif-$idx",
+                    type = "image",
+                    frame = obj("x" to 150, "y" to (idx * 40), "w" to 100, "h" to 100),
+                    extraContent = obj("assetId" to "a-$idx", "mime" to "image/gif", "animated" to true),
+                )
+            }
+        val tinyGif =
+            boardItem(
+                id = "gif-tiny",
+                type = "image",
+                frame = obj("x" to 180, "y" to 380, "w" to 30, "h" to 30),
+                extraContent = obj("assetId" to "a-tiny", "mime" to "image/gif", "animated" to true),
+            )
+        val offscreenGif =
+            boardItem(
+                id = "gif-off",
+                type = "image",
+                frame = obj("x" to 900, "y" to 300, "w" to 120, "h" to 120),
+                extraContent = obj("assetId" to "a-off", "mime" to "image/gif", "animated" to true),
+            )
+
+        // Gallery page 0 is static PNG -> not eligible
+        val eligiblePage0 = selectEligibleGifIds(listOf(gallery), view, stage, galleryIndices = mapOf("gal-1" to 0))
+        assertFalse("gal-1" in eligiblePage0)
+
+        // Gallery page 1 is GIF -> eligible
+        val eligiblePage1 = selectEligibleGifIds(listOf(gallery), view, stage, galleryIndices = mapOf("gal-1" to 1))
+        assertTrue("gal-1" in eligiblePage1)
+
+        // Under reducedMotion, manual play button & playback are restricted to eligible <= 12 / >= 48dp / in-viewport GIFs
+        val allItems = gifs + tinyGif + offscreenGif
+        val eligibleAll = selectEligibleGifIds(allItems, view, stage)
+        assertEquals(12, eligibleAll.size)
+        val pausedOnlyValid =
+            selectPlayingGifIds(
+                visibleItems = allItems,
+                view = view,
+                stage = stage,
+                reducedMotion = true,
+                manualPlayIds = eligibleAll + setOf("gif-tiny", "gif-off"),
+            )
+        assertEquals(eligibleAll, pausedOnlyValid)
+        assertFalse("gif-tiny" in pausedOnlyValid)
+        assertFalse("gif-off" in pausedOnlyValid)
+    }
+
+    @Test
     fun galleryCropMathAndWidgetFallbacksAreSafe() {
         val box = galleryImageBox(imgW = 800.0, imgH = 400.0, cropX = 0.5, cropY = 0.0, cropZoom = 2.0, w = 200.0, h = 200.0)
         assertEquals(800.0, box.width, 1e-6)

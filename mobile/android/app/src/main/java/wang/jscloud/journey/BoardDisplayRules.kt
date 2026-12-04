@@ -695,26 +695,19 @@ fun chooseImageAssetVariant(
 }
 
 /**
- * Selects up to 12 GIF items to animate simultaneously (docs/设计文档/10-白板.md §3.2):
+ * Selects up to 12 GIF items eligible for playback / manual play control (2026-12-03 ruling):
+ * - galleries inspect ONLY the currently displayed photo (`galleryIndices[id] ?: 0`)
  * - item must be in viewport and screen width >= 48dp
- * - sorted by distance to viewport center, capped at [maxConcurrent] (default 12)
- * - when [reducedMotion] is enabled, only items explicitly present in [manualPlayIds] play.
+ * - sorted by distance to viewport center, capped at [maxConcurrent] (default 12).
  */
-fun selectPlayingGifIds(
+fun selectEligibleGifIds(
     visibleItems: List<JSONObject>,
     view: BoardViewport,
     stage: BoardSize,
-    reducedMotion: Boolean,
-    manualPlayIds: Set<String> = emptySet(),
+    galleryIndices: Map<String, Int> = emptyMap(),
     maxConcurrent: Int = 12,
 ): Set<String> {
     if (stage.w <= 0.0 || stage.h <= 0.0 || view.k <= 0.0) return emptySet()
-    if (reducedMotion) {
-        return visibleItems
-            .map { it.s("id") }
-            .filter { it.isNotEmpty() && it in manualPlayIds }
-            .toSet()
-    }
     val centerX = stage.w / 2.0
     val centerY = stage.h / 2.0
     data class Candidate(val id: String, val distSq: Double)
@@ -729,10 +722,16 @@ fun selectPlayingGifIds(
             when (kind) {
                 BoardItemRenderKind.IMAGE ->
                     isGifContent(content.s("mime"), content.optBoolean("animated", false))
-                BoardItemRenderKind.GALLERY ->
-                    content.a("images").rows().any { img ->
-                        isGifContent(img.s("mime"), img.optBoolean("animated", false))
+                BoardItemRenderKind.GALLERY -> {
+                    val images = content.a("images").rows()
+                    if (images.isEmpty()) false
+                    else {
+                        val rawIdx = galleryIndices[id] ?: 0
+                        val idx = ((rawIdx % images.size) + images.size) % images.size
+                        val current = images[idx]
+                        isGifContent(current.s("mime"), current.optBoolean("animated", false))
                     }
+                }
                 else -> false
             }
         if (!hasGif) continue
@@ -758,6 +757,32 @@ fun selectPlayingGifIds(
         .sortedBy { sqrt(it.distSq) }
         .take(maxConcurrent)
         .mapTo(LinkedHashSet()) { it.id }
+}
+
+/**
+ * Selects up to 12 GIF items to animate simultaneously (docs/设计文档/10-白板.md §3.2 + 2026-12-03 ruling):
+ * - only items returned by [selectEligibleGifIds] can animate or show the reduced-motion play button
+ * - when [reducedMotion] is enabled, only eligible items in [manualPlayIds] animate.
+ */
+fun selectPlayingGifIds(
+    visibleItems: List<JSONObject>,
+    view: BoardViewport,
+    stage: BoardSize,
+    reducedMotion: Boolean,
+    manualPlayIds: Set<String> = emptySet(),
+    maxConcurrent: Int = 12,
+    galleryIndices: Map<String, Int> = emptyMap(),
+): Set<String> {
+    val eligible =
+        selectEligibleGifIds(
+            visibleItems = visibleItems,
+            view = view,
+            stage = stage,
+            galleryIndices = galleryIndices,
+            maxConcurrent = maxConcurrent,
+        )
+    if (!reducedMotion) return eligible
+    return eligible.filterTo(LinkedHashSet()) { it in manualPlayIds }
 }
 
 /** Scaled layout bounds for text stickers so rotation pivots around the scaled center (BoardItem.jsx:69-77). */

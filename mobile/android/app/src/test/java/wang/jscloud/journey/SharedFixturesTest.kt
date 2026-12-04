@@ -328,6 +328,19 @@ class SharedFixturesTest {
             assertTrue("ratioValue ${c.args}", Fixtures.same(c.result, ratioValue(r)))
         }
 
+        val ratioNumberCases = Fixtures.cases(boardGeo, "ratioNumber", "board-geometry")
+        assertTrue(ratioNumberCases.isNotEmpty())
+        for (c in ratioNumberCases) {
+            val r = if (c.args.length() == 0 || c.args.isNull(0)) "1:1" else c.args.optString(0)
+            assertTrue("ratioNumber ${c.args}", Fixtures.same(c.result, ratioNumber(r)))
+        }
+
+        val snapRatioCases = Fixtures.cases(boardGeo, "snapRatio", "board-geometry")
+        assertTrue(snapRatioCases.isNotEmpty())
+        for (c in snapRatioCases) {
+            assertEquals("snapRatio ${c.args}", c.result, snapRatio(c.args.getDouble(0)))
+        }
+
         val gallerySizeCases = Fixtures.cases(boardGeo, "galleryFrameSize", "board")
         assertTrue(gallerySizeCases.isNotEmpty())
         for (c in gallerySizeCases) {

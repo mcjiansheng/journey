@@ -884,6 +884,28 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         persist()
     }
 
+    fun accountStickers(): List<JSONObject> =
+        user?.optJSONObject("preferences")?.optJSONArray("stickers")?.rows().orEmpty()
+
+    fun updateLocalStickers(next: List<JSONObject>) {
+        val current = user ?: return
+        val nextUser = current.copyJson()
+        val prefs = (current.optJSONObject("preferences")?.copyJson() ?: JSONObject())
+        prefs.put("stickers", JSONArray(next))
+        nextUser.put("preferences", prefs)
+        user = nextUser
+        runCatching { persist() }
+    }
+
+    suspend fun refreshUserProfile() {
+        val s = api.request("/api/session")
+        val nextCsrf = s.s("csrfToken")
+        if (nextCsrf.isNotEmpty()) api.csrf = nextCsrf
+        val nextUser = s.optJSONObject("user") ?: return
+        user = nextUser
+        persist()
+    }
+
     suspend fun management(
         path: String,
         method: String = "POST",

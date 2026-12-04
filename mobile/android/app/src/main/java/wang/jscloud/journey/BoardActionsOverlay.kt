@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AlignHorizontalCenter
 import androidx.compose.material.icons.outlined.AlignHorizontalLeft
 import androidx.compose.material.icons.outlined.AlignHorizontalRight
@@ -27,9 +28,11 @@ import androidx.compose.material.icons.outlined.AlignVerticalBottom
 import androidx.compose.material.icons.outlined.AlignVerticalCenter
 import androidx.compose.material.icons.outlined.AlignVerticalTop
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.CropFree
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FormatAlignCenter
@@ -89,8 +92,11 @@ fun BoardActionsOverlay(
     onEdit: (JSONObject) -> Unit,
     onOpenTarget: (JSONObject) -> Unit = {},
     onSchedulePlace: (JSONObject) -> Unit = {},
+    onGalleryAdd: (JSONObject) -> Unit = {},
+    onSaveSticker: (JSONObject) -> Unit = {},
     onColor: (String) -> Unit,
     onStyleVariant: (String) -> Unit,
+    onFrameStyle: (String) -> Unit = {},
     onMapStyle: (String) -> Unit = {},
     onAlign: (String) -> Unit,
     onWrapSection: () -> Unit,
@@ -115,12 +121,26 @@ fun BoardActionsOverlay(
     val colorable = !locked && items.all { itemContentObj(it).s("type") in COLORABLE_TYPES }
     val currentColor = if (colorable) noteColor(itemStyleObj(items.first()).s("color").ifBlank { "yellow" }) else null
     val variants = if (one != null && !locked) boardVariantsFor(one) else null
+    val frames = if (one != null && !locked) framesFor(one) else null
     val mapLooks = if (one != null && !locked && isMapWidget(one)) MAP_STYLES else null
     val canSchedulePlace = one != null && !locked && oneType == "widget" && oneKind == "place" && one.s("linkedActivityId").isEmpty()
     val openLabel = if (one != null && oneType == "widget") WIDGET_OPEN_LABELS[oneKind] else null
     val canEdit = one != null && !locked && oneType in setOf("note", "text", "todo", "section")
+    val canGallery = one != null && !locked && oneType == "gallery"
+    val canSaveSticker = one != null && oneType == "image" && oneContent?.s("assetId")?.isNotEmpty() == true
     val canWrapSection = multi && !locked && items.none { itemContentObj(it).s("type") == "section" }
-    val showBar = multi || locked || canSchedulePlace || openLabel != null || canEdit || colorable || variants != null || mapLooks != null
+    val showBar =
+        multi ||
+            locked ||
+            canSchedulePlace ||
+            openLabel != null ||
+            canEdit ||
+            canGallery ||
+            canSaveSticker ||
+            colorable ||
+            variants != null ||
+            frames != null ||
+            mapLooks != null
 
     val tl = toScreen(BoardPoint(selectionBoundsWorld.x, selectionBoundsWorld.y), view)
     val br = toScreen(BoardPoint(selectionBoundsWorld.x + selectionBoundsWorld.w, selectionBoundsWorld.y + selectionBoundsWorld.h), view)
@@ -229,6 +249,7 @@ fun BoardActionsOverlay(
                         }
                         "style" -> {
                             val currentVar = one?.let { itemStyleObj(it).s("variant").ifBlank { "plain" } } ?: "plain"
+                            val currentFrame = one?.let { itemStyleObj(it).s("frameStyle").ifBlank { "none" } } ?: "none"
                             val currentMapLook = one?.let { itemStyleObj(it).s("mapStyle").ifBlank { "standard" } } ?: "standard"
                             if (mapLooks != null) {
                                 Text("卡片", color = palette.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -249,6 +270,29 @@ fun BoardActionsOverlay(
                                 ) {
                                     Text(
                                         text = varName,
+                                        color = if (selected) palette.primary else palette.text,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                            frames?.forEach { (frameId, frameName) ->
+                                val selected = currentFrame == frameId
+                                Surface(
+                                    modifier =
+                                        Modifier.clip(RoundedCornerShape(999.dp))
+                                            .clickable { onFrameStyle(frameId) }
+                                            .semantics {
+                                                testTag = "board-frame-$frameId"
+                                                contentDescription = "相框：$frameName"
+                                            },
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (selected) palette.selected else palette.page,
+                                    border = BorderStroke(1.dp, if (selected) palette.primary else palette.border),
+                                ) {
+                                    Text(
+                                        text = frameName,
                                         color = if (selected) palette.primary else palette.text,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
@@ -342,8 +386,8 @@ fun BoardActionsOverlay(
                             modifier = Modifier.padding(horizontal = 8.dp),
                         )
                     }
-                    val hasDoing = canSchedulePlace || openLabel != null || canEdit
-                    val hasLooks = colorable || variants != null || mapLooks != null || (multi && unlockedCount >= 2)
+                    val hasDoing = canSchedulePlace || openLabel != null || canEdit || canGallery || canSaveSticker
+                    val hasLooks = colorable || variants != null || frames != null || mapLooks != null || (multi && unlockedCount >= 2) || canWrapSection
                     if (canSchedulePlace && one != null) {
                         Surface(
                             modifier =
@@ -389,6 +433,28 @@ fun BoardActionsOverlay(
                             Icon(Icons.Outlined.Edit, contentDescription = editLabel, tint = palette.text, modifier = Modifier.size(18.dp))
                         }
                     }
+                    if (canGallery && one != null) {
+                        IconButton(
+                            onClick = { onGalleryAdd(one) },
+                            modifier = Modifier.size(36.dp).semantics { testTag = "board-action-gallery-add" },
+                        ) {
+                            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "添加图片", tint = palette.text, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = { onEdit(one) },
+                            modifier = Modifier.size(36.dp).semantics { testTag = "board-action-gallery-crop" },
+                        ) {
+                            Icon(Icons.Outlined.Crop, contentDescription = "调整显示", tint = palette.text, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    if (canSaveSticker && one != null) {
+                        IconButton(
+                            onClick = { onSaveSticker(one) },
+                            modifier = Modifier.size(36.dp).semantics { testTag = "board-action-save-sticker" },
+                        ) {
+                            Icon(Icons.Outlined.FavoriteBorder, contentDescription = "收藏到我的表情", tint = palette.text, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     if (hasDoing && hasLooks) {
                         VerticalDivider(modifier = Modifier.height(20.dp), color = palette.border)
                     }
@@ -409,7 +475,7 @@ fun BoardActionsOverlay(
                             )
                         }
                     }
-                    if (variants != null || mapLooks != null) {
+                    if (variants != null || frames != null || mapLooks != null) {
                         IconButton(
                             onClick = { onTogglePop(if (activePop == "style") null else "style") },
                             modifier = Modifier.size(36.dp).semantics { testTag = "board-action-style" },

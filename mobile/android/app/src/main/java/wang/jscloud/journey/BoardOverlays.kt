@@ -342,7 +342,12 @@ fun BoardOverlays(
                         centerScreenDp = sp,
                         density = density,
                         tag = if (isWidgetEdge) "board-handle-edge-$side" else "board-handle-side-$side",
-                        description = if (isWidgetEdge) "切换小组件规格手柄 $side" else "调尺寸手柄 $side",
+                        description =
+                            when {
+                                isWidgetEdge -> "切换小组件规格手柄 $side"
+                                singleType == "gallery" -> "切换图库比例手柄 $side"
+                                else -> "调尺寸手柄 $side"
+                            },
                         stageCoordsProvider = { latestStageCoordsProvider() },
                         onDragStart = {
                             onSingleHandleDragStart(singleId, if (isWidgetEdge) "edge-$side" else "side-$side")

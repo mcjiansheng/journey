@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -132,9 +133,13 @@ fun BoardItemView(
     zoom: Float,
     designColors: DesignTokens.Colors,
     playingGifIds: Set<String>,
+    eligibleGifIds: Set<String> = playingGifIds,
     reducedMotion: Boolean,
     onManualPlayGif: (String) -> Unit,
     onOneShotGifComplete: (String) -> Unit,
+    galleryIndex: Int = 0,
+    onGalleryIndexChange: (Int) -> Unit = {},
+    onGalleryAddImages: () -> Unit = {},
     selected: Boolean = false,
     marqueeActive: Boolean = false,
     onTodoToggle: ((JSONObject) -> Unit)? = null,
@@ -174,6 +179,18 @@ fun BoardItemView(
                 .semantics {
                     testTag = "board-item-$id"
                     contentDescription = a11yLabel
+                    if (renderKind == BoardItemRenderKind.IMAGE) {
+                        val fs =
+                            style.s("frameStyle").ifBlank {
+                                if (jsTruthy(style.opt("polaroid"))) "polaroid" else "none"
+                            }
+                        stateDescription = "相框:$fs"
+                    } else if (renderKind == BoardItemRenderKind.GALLERY) {
+                        val fs = style.s("frameStyle").ifBlank { "none" }
+                        val ratio = style.s("ratio").ifBlank { "4:3" }
+                        val cnt = content.a("images").length()
+                        stateDescription = "图库:${cnt}张,$ratio,$fs"
+                    }
                     if (a11yActions.isNotEmpty()) {
                         customActions = a11yActions
                     }
@@ -215,6 +232,7 @@ fun BoardItemView(
                     designColors = designColors,
                     palette = palette,
                     shouldPlayGif = id in playingGifIds,
+                    showGifPlayButton = id in eligibleGifIds,
                     reducedMotion = reducedMotion,
                     onManualPlayGif = { onManualPlayGif(id) },
                     onOneShotGifComplete = { onOneShotGifComplete(id) },
@@ -231,7 +249,11 @@ fun BoardItemView(
                     designColors = designColors,
                     palette = palette,
                     shouldPlayGif = id in playingGifIds,
+                    showGifPlayButton = id in eligibleGifIds,
                     reducedMotion = reducedMotion,
+                    index = galleryIndex,
+                    onIndexChange = onGalleryIndexChange,
+                    onAddImages = onGalleryAddImages,
                     onManualPlayGif = { onManualPlayGif(id) },
                     onOneShotGifComplete = { onOneShotGifComplete(id) },
                 )
@@ -563,6 +585,7 @@ private fun ImageItemView(
     designColors: DesignTokens.Colors,
     palette: JourneyPalette,
     shouldPlayGif: Boolean,
+    showGifPlayButton: Boolean,
     reducedMotion: Boolean,
     onManualPlayGif: () -> Unit,
     onOneShotGifComplete: () -> Unit,
@@ -648,6 +671,8 @@ private fun ImageItemView(
                         onManualPlay = onManualPlayGif,
                         onOneShotComplete = onOneShotGifComplete,
                         contentScale = ContentScale.Crop,
+                        showPlayButton = showGifPlayButton,
+                        playButtonTag = "board-gif-play-$itemId",
                         modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(2.dp)),
                     )
                     Box(
@@ -685,6 +710,8 @@ private fun ImageItemView(
                     onManualPlay = onManualPlayGif,
                     onOneShotComplete = onOneShotGifComplete,
                     contentScale = contentScale,
+                    showPlayButton = showGifPlayButton,
+                    playButtonTag = "board-gif-play-$itemId",
                     modifier = Modifier.fillMaxSize().let { if (innerClip != null) it.clip(innerClip) else it },
                 )
             }
@@ -722,7 +749,11 @@ private fun GalleryItemView(
     designColors: DesignTokens.Colors,
     palette: JourneyPalette,
     shouldPlayGif: Boolean,
+    showGifPlayButton: Boolean,
     reducedMotion: Boolean,
+    index: Int,
+    onIndexChange: (Int) -> Unit,
+    onAddImages: () -> Unit,
     onManualPlayGif: () -> Unit,
     onOneShotGifComplete: () -> Unit,
 ) {
@@ -736,7 +767,6 @@ private fun GalleryItemView(
     val winW = max(1.0, f.w - pad[3] - pad[1])
     val winH = max(1.0, f.h - pad[0] - pad[2])
 
-    var index by remember(itemId) { mutableIntStateOf(0) }
     val count = images.size
     val safeIndex = if (count > 0) ((index % count) + count) % count else 0
     val current = images.getOrNull(safeIndex)
@@ -769,10 +799,16 @@ private fun GalleryItemView(
                     Box(
                         Modifier.fillMaxSize()
                             .padding(10.dp)
-                            .border(1.5.dp, palette.border, RoundedCornerShape(10.dp)),
+                            .border(1.5.dp, palette.border, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onAddImages)
+                            .semantics {
+                                testTag = "board-gallery-empty-add-$itemId"
+                                contentDescription = "添加图片"
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("暂无图片", color = palette.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("＋ 添加图片", color = palette.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 } else {
                     val crop = current.optJSONObject("crop")
@@ -798,23 +834,34 @@ private fun GalleryItemView(
                             density = density.density.toDouble(),
                         )
                     val oneShot = isGif && reducedMotion && shouldPlayGif
-                    BoardAssetImage(
-                        store = store,
-                        tripId = tripId,
-                        assetId = current.s("assetId"),
-                        src = current.s("src"),
-                        variant = variant,
-                        isGif = isGif,
-                        playAnimated = shouldPlayGif,
-                        oneShot = oneShot,
-                        reducedMotion = reducedMotion,
-                        onManualPlay = onManualPlayGif,
-                        onOneShotComplete = onOneShotGifComplete,
-                        contentScale = ContentScale.Crop,
-                        modifier =
-                            Modifier.offset(x = box.left.dp, y = box.top.dp)
-                                .requiredSize(width = box.width.dp, height = box.height.dp),
-                    )
+                    Layout(
+                        content = {
+                            BoardAssetImage(
+                                store = store,
+                                tripId = tripId,
+                                assetId = current.s("assetId"),
+                                src = current.s("src"),
+                                variant = variant,
+                                isGif = isGif,
+                                playAnimated = shouldPlayGif,
+                                oneShot = oneShot,
+                                reducedMotion = reducedMotion,
+                                onManualPlay = onManualPlayGif,
+                                onOneShotComplete = onOneShotGifComplete,
+                                contentScale = ContentScale.Crop,
+                                showPlayButton = showGifPlayButton,
+                                playButtonTag = "board-gif-play-$itemId",
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        },
+                    ) { measurables, constraints ->
+                        val pw = max(1, box.width.dp.roundToPx())
+                        val ph = max(1, box.height.dp.roundToPx())
+                        val placeable = measurables.first().measure(Constraints.fixed(pw, ph))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.place(box.left.dp.roundToPx(), box.top.dp.roundToPx())
+                        }
+                    }
                 }
 
                 if (count > 1) {
@@ -823,7 +870,8 @@ private fun GalleryItemView(
                             Modifier.align(Alignment.CenterStart)
                                 .padding(start = 10.dp)
                                 .size(28.dp)
-                                .clickable { index = (safeIndex - 1 + count) % count },
+                                .clickable { onIndexChange((safeIndex - 1 + count) % count) }
+                                .semantics { testTag = "board-gallery-prev-$itemId" },
                         shape = CircleShape,
                         color = designColors.surface.copy(alpha = 0.85f),
                         shadowElevation = 2.dp,
@@ -837,7 +885,8 @@ private fun GalleryItemView(
                             Modifier.align(Alignment.CenterEnd)
                                 .padding(end = 10.dp)
                                 .size(28.dp)
-                                .clickable { index = (safeIndex + 1) % count },
+                                .clickable { onIndexChange((safeIndex + 1) % count) }
+                                .semantics { testTag = "board-gallery-next-$itemId" },
                         shape = CircleShape,
                         color = designColors.surface.copy(alpha = 0.85f),
                         shadowElevation = 2.dp,

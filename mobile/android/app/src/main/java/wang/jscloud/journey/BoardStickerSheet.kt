@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.Close
@@ -37,6 +38,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +60,12 @@ import org.json.JSONObject
 fun BoardStickerSheet(
     snapshot: JSONObject? = null,
     store: JourneyStore? = null,
+    tripId: String = "",
     recentEmoji: List<String>,
+    stickers: List<JSONObject> = emptyList(),
+    stickerUploading: Boolean = false,
+    onUploadSticker: () -> Unit = {},
+    onRemoveSticker: (String) -> Unit = {},
     onSelectSpec: (BoardCreateSpec) -> Unit,
     onDismiss: () -> Unit,
     designColors: DesignTokens.Colors,
@@ -70,6 +77,12 @@ fun BoardStickerSheet(
     var query by remember { mutableStateOf("") }
     var activeGroup by remember(recentEmoji.isNotEmpty()) {
         mutableStateOf(if (recentEmoji.isNotEmpty()) "recent" else catalog.groups.firstOrNull()?.id ?: "smileys")
+    }
+
+    LaunchedEffect(tab) {
+        if (tab == "emoji" && store != null) {
+            runCatching { store.refreshUserProfile() }
+        }
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -234,6 +247,28 @@ fun BoardStickerSheet(
                 )
 
                 val trimmedQuery = query.trim()
+                if (trimmedQuery.isEmpty() && store != null) {
+                    Box(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState()),
+                    ) {
+                        BoardMyStickersSection(
+                            store = store,
+                            tripId = tripId,
+                            stickers = stickers,
+                            uploading = stickerUploading,
+                            onUploadSticker = onUploadSticker,
+                            onSelectSticker = { st ->
+                                onSelectSpec(BoardCreateSpec.Sticker(st))
+                                onDismiss()
+                            },
+                            onRemoveSticker = onRemoveSticker,
+                            palette = palette,
+                        )
+                    }
+                }
                 val shown =
                     remember(trimmedQuery, activeGroup, recentEmoji, catalog) {
                         if (trimmedQuery.isNotEmpty()) {

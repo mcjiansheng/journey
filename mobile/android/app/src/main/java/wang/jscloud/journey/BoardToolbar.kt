@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.HighlightAlt
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.TextFields
@@ -54,6 +55,7 @@ fun BoardToolbar(
     canRedo: Boolean,
     onSelectTool: (BoardTool) -> Unit,
     onTogglePanel: () -> Unit,
+    onPickImages: () -> Unit = {},
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     palette: JourneyPalette,
@@ -139,6 +141,14 @@ fun BoardToolbar(
                 tag = "board-tool-sticker",
                 palette = palette,
                 onClick = onTogglePanel,
+            )
+            ToolToggleButton(
+                icon = Icons.Outlined.Image,
+                label = "上传图片",
+                isSelected = false,
+                tag = "board-tool-upload",
+                palette = palette,
+                onClick = onPickImages,
             )
         }
     }
