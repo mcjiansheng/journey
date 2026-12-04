@@ -18,6 +18,7 @@ struct BoardObjectView: View {
   let finishGIF: () -> Void
   let selected: Bool
   let toggleTodo: (String) -> Void
+  let toggleNote: (Int) -> Void
 
   var body: some View {
     let type = item["content"]["type"].string
@@ -63,7 +64,7 @@ struct BoardObjectView: View {
     case "todo":
       BoardTodoView(item: item, size: size, toggle: toggleTodo)
     default:
-      BoardStickerView(item: item, size: size, zoom: zoom)
+      BoardStickerView(item: item, size: size, zoom: zoom, toggleNote: toggleNote)
     }
   }
 

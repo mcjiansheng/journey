@@ -92,7 +92,8 @@ struct BoardCanvasView: View {
                 playGIF: { _ = manualGIFs.insert(item.id) },
                 finishGIF: { _ = manualGIFs.remove(item.id) },
                 selected: session.selectedIDs.contains(item.id),
-                toggleTodo: { row in Task { await session.toggleTodo(original, rowID: row) } })
+                toggleTodo: { row in Task { await session.toggleTodo(original, rowID: row) } },
+                toggleNote: { index in Task { await session.toggleNoteChecklist(original, index: index) } })
                 .accessibilityAction { choose(original) }
                 .accessibilityActions { objectActions(original) }
                 .position(display.toScreen(CGPoint(x: frame.midX, y: frame.midY)))
@@ -164,7 +165,11 @@ struct BoardCanvasView: View {
         }
       }
       .sheet(item: $session.editingItem) { item in
-        BoardContentEditor(session: session, item: item)
+        if item["content"]["type"].string == "note" {
+          BoardNoteEditor(session: session, item: item)
+        } else {
+          BoardContentEditor(session: session, item: item)
+        }
       }
       .sheet(isPresented: $showDeleted) { recentDeletions }
       .alert("白板", isPresented: Binding(

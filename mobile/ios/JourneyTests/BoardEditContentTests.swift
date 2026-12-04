@@ -5,14 +5,6 @@ import UIKit
 @testable import Journey
 
 struct BoardEditContentTests {
-  @Test func plainToRichTextMatchesEverySharedCase() throws {
-    let examples = Fixtures.cases(try Fixtures.load("rich-text"), "plainToRichText")
-    try #require(examples.isEmpty == false)
-    for example in examples {
-      #expect(BoardEditContent.plainToRichText(example.args.first?.string ?? "") == example.result.string)
-    }
-  }
-
   @Test func creationUsesPublishedWebTemplates() {
     for color in ["yellow", "green", "blue", "pink", "purple", "gray"] {
       let note = BoardEditContent.template(type: "note", color: color)
@@ -57,16 +49,6 @@ struct BoardEditContentTests {
     #expect(BoardEditContent.textTemplate(at: point, zoom: 0.1)["frame"]["scale"].number == 4)
     #expect(BoardEditContent.textTemplate(at: point, zoom: 4)["frame"]["scale"].number == 0.5)
     #expect(BoardEditContent.textTemplate(at: point, zoom: 0.8)["frame"]["scale"].number == 1.25)
-  }
-
-  @Test(arguments: ["", "plain &amp; text", "<div>第一行</div><div><br>第二行</div>", "x&lt;y<br>z"])
-  func plainNotesCanBeEdited(_ html: String) {
-    #expect(BoardEditContent.noteAllowsPlainEditing(note(html: html)))
-  }
-
-  @Test(arguments: ["<b>粗体</b>", "<div style='color:red'>红字</div>", "<div data-list='check'>项目</div>", "<ul><li>列表</li></ul>", "<span>文字</span>"])
-  func formattedNotesKeepTheirHTML(_ html: String) {
-    #expect(BoardEditContent.noteAllowsPlainEditing(note(html: html)) == false)
   }
 
   @Test func checklistCommitTrimsChangedFieldsAndKeepsAnExistingRowWhenItsEditIsBlank() {

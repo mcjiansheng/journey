@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import UIKit
 
-/// B3 content rules from the published web board. Rich-text editing follows in B4.
+/// Content editing rules from the published web board.
 enum BoardEditContent {
   static func isLocked(_ item: JSON) -> Bool {
     JSRules.truthy(JSRules.coalesce(item["style"]["locked"], item["locked"]))
@@ -10,20 +10,6 @@ enum BoardEditContent {
 
   static func canEdit(_ item: JSON) -> Bool {
     ["note", "text", "todo", "section"].contains(item["content"]["type"].string) && !isLocked(item)
-  }
-
-  static func noteAllowsPlainEditing(_ item: JSON) -> Bool {
-    guard item["content"]["type"].string == "note" else { return true }
-    let html = item["content"]["html"].string
-    let allowed = html.replacingOccurrences(of: "</?div>|<br>", with: "", options: [.regularExpression, .caseInsensitive])
-    return !allowed.contains("<") && !allowed.contains(">")
-  }
-
-  static func plainToRichText(_ text: String) -> String {
-    text.replacingOccurrences(of: "&(?!(?:[a-z]+|#[0-9]+|#x[0-9a-f]+);)", with: "&amp;", options: [.regularExpression, .caseInsensitive])
-      .replacingOccurrences(of: "<", with: "&lt;")
-      .replacingOccurrences(of: ">", with: "&gt;")
-      .replacingOccurrences(of: "\n", with: "<br>")
   }
 
   /// The server's string limits count UTF-16 code units, as JavaScript does.
@@ -86,7 +72,6 @@ enum BoardEditContent {
   static func committedContent(_ draft: JSON, original: JSON) -> JSON {
     var content = draft
     switch content["type"].string {
-    case "note": content["html"] = .string(plainToRichText(content["text"].string))
     case "section": content["title"] = .string(limited(content["title"].string.trimmingCharacters(in: .whitespacesAndNewlines), to: 40))
     case "todo":
       if content["title"] != original["title"] {
@@ -157,10 +142,11 @@ enum BoardEditContent {
       if auto { frame["w"] = .number(max(24, ceil((measure.width + horizontal) * scale))) }
       frame["h"] = .number(max(20, ceil((measure.height + vertical) * scale)))
     case "note":
-      let fontSize: CGFloat = item["style"]["fontSize"].string == "s" ? 13 : item["style"]["fontSize"].string == "l" ? 21 : 16
-      let measured = textSize(content["text"].string, width: max(1, width - 32), font: .systemFont(ofSize: fontSize), spacing: fontSize * 0.2)
+      let typography = BoardNoteTypography(fontSize: item["style"]["fontSize"].string, displaying: true)
+      let paragraphs = BoardNoteDocument(html: BoardNoteTypography.source(content)).paragraphs
+      let layout = BoardNoteLayout(paragraphs: paragraphs, typography: typography, width: width - 32)
       let padding: CGFloat = BoardDisplay.variant(item) == "tape" ? 40 : 32
-      frame["h"] = .number(max(frame["h"].number, min(1200, ceil(measured.height + padding))))
+      frame["h"] = .number(max(frame["h"].number, min(1200, ceil(layout.height + padding))))
     case "todo":
       let rows = content["items"].array
       let rowsHeight = rows.reduce(CGFloat.zero) { result, row in
