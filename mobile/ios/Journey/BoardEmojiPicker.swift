@@ -7,6 +7,7 @@ struct BoardEmojiPicker: View {
   @State private var group = "smileys"
   @AppStorage("journey.recentEmoji") private var recentJSON = "[]"
   let onChoose: (String) -> Void
+  let onSticker: (JSON) -> Void
 
   private static let data: JSON = {
     guard let asset = NSDataAsset(name: "BoardEmoji"), let data = try? JSONDecoder().decode(JSON.self, from: asset.data) else { return .null }
@@ -39,6 +40,10 @@ struct BoardEmojiPicker: View {
         }
       }
       ScrollView {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+          BoardAccountStickerSection { sticker in onSticker(sticker); dismiss() }
+            .padding(.bottom, 16)
+        }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 46))], spacing: 8) {
           ForEach(shown, id: \.self) { char in
             Button {

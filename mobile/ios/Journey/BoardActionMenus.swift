@@ -12,6 +12,8 @@ struct BoardActionMenus: View {
   let align: (String) -> Void
   let onOpen: (BoardWidgetDestination) -> Void
   let onSchedule: (JSON) -> Void
+  let onGalleryAdd: (JSON) -> Void
+  let onSaveSticker: (JSON) -> Void
 
   private var items: [JSON] { session.selectedItems }
   private var unlocked: [JSON] { session.unlockedItems }
@@ -30,7 +32,20 @@ struct BoardActionMenus: View {
        ["place", "places", "route"].contains(one["content"]["kind"].string) { return BoardDisplay.mapStyles }
     return []
   }
-  private var hasStyles: Bool { !variants.isEmpty || !mapLooks.isEmpty }
+  private var frames: [[String]] {
+    guard let one, !allLocked else { return [] }
+    return BoardDisplay.framesFor(one) ?? []
+  }
+  private var hasStyles: Bool { !variants.isEmpty || !mapLooks.isEmpty || !frames.isEmpty }
+  private var canAddGalleryPhoto: Bool {
+    guard let one else { return false }
+    return !allLocked && one["content"]["type"].string == "gallery"
+      && one["content"]["images"].array.count < 30
+  }
+  private var canSaveSticker: Bool {
+    guard let one else { return false }
+    return one["content"]["type"].string == "image" && !one["content"]["assetId"].string.isEmpty
+  }
   private var target: BoardWidgetDestination? { one.flatMap(BoardWidgetDestination.init) }
   private var canSchedule: Bool { one.map(BoardWidgetScheduling.canSchedule) == true }
   private var canWrap: Bool { !items.isEmpty && !items.contains { $0["content"]["type"].string == "section" } }
@@ -56,6 +71,7 @@ struct BoardActionMenus: View {
     let y = min(max(80, stage.height - 80), baseY >= 80 ? baseY : max(80, bounds.maxY + 42))
     let actionCount = (canEdit ? 1 : 0) + (canColor ? 1 : 0) + (hasStyles ? 1 : 0)
       + ((items.count > 1 && !allLocked) ? 1 : 0) + (canWrap ? 1 : 0) + (target != nil ? 1 : 0)
+      + (canAddGalleryPhoto ? 1 : 0) + (canSaveSticker ? 1 : 0)
     let hasTop = actionCount > 0 || canSchedule
     let halfBar = CGFloat(actionCount) * 22 + (canSchedule ? 48 : 0) + 10
     let x = min(max(halfBar, bounds.midX), max(halfBar, stage.width - halfBar))
@@ -75,6 +91,12 @@ struct BoardActionMenus: View {
           }
           if let one, canEdit {
             icon(editTitle(one), "pencil", "edit") { session.beginEditing(one) }
+          }
+          if let one, canAddGalleryPhoto {
+            icon("添加图片", "photo.badge.plus", "gallery-add") { onGalleryAdd(one) }
+          }
+          if let one, canSaveSticker {
+            icon("收藏到我的表情", "heart", "save-sticker") { onSaveSticker(one) }
           }
           if canColor {
             menu("颜色", "paintpalette", "color") { self.colorChoices }
@@ -111,8 +133,10 @@ struct BoardActionMenus: View {
   private var contextActions: some View {
     VStack(alignment: .leading, spacing: 0) {
       if let one, canEdit {
-        row("编辑", "pencil") { session.beginEditing(one) }
+        row(editTitle(one), "pencil") { session.beginEditing(one) }
       }
+      if let one, canAddGalleryPhoto { row("添加图片", "photo.badge.plus") { onGalleryAdd(one) } }
+      if let one, canSaveSticker { row("收藏到我的表情", "heart") { onSaveSticker(one) } }
       if let target { row(target.title, "arrow.up.right.square") { onOpen(target) } }
       if canColor || hasStyles {
         popupButton("context-style") {
@@ -156,6 +180,10 @@ struct BoardActionMenus: View {
       Button(entry[1]) { dismissPopup(); Task { await session.changeStyle(.object(["variant": .string(entry[0])])) } }
         .accessibilityIdentifier("board.variant." + entry[0])
     }
+    ForEach(frames, id: \.self) { entry in
+      Button(entry[1]) { dismissPopup(); Task { await session.changeStyle(.object(["frameStyle": .string(entry[0])])) } }
+        .accessibilityIdentifier("board.frame." + entry[0])
+    }
     if !variants.isEmpty && !mapLooks.isEmpty { Divider() }
     ForEach(mapLooks, id: \.self) { entry in
       Button("地图：" + entry[1]) { dismissPopup(); Task { await session.changeStyle(.object(["mapStyle": .string(entry[0])])) } }
@@ -165,6 +193,7 @@ struct BoardActionMenus: View {
 
   private func editTitle(_ item: JSON) -> String {
     switch item["content"]["type"].string {
+    case "gallery": "调整显示"
     case "todo": "编辑清单"
     case "section": "重命名分区"
     default: "编辑文字"

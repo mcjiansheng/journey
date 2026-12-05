@@ -9,7 +9,7 @@ struct BoardMediaTapeView: View {
         .rotationEffect(.degrees(-38)).offset(x: -18, y: -6)
       Rectangle().fill(tape).frame(width: 64, height: 20)
         .rotationEffect(.degrees(-38)).offset(x: size.width - 46, y: size.height - 14)
-    }.frame(width: size.width, height: size.height)
+    }.frame(width: size.width, height: size.height, alignment: .topLeading)
       .shadow(color: .black.opacity(0.13), radius: 1, y: 1)
       .allowsHitTesting(false).accessibilityHidden(true)
   }

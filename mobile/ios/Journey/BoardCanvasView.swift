@@ -29,6 +29,18 @@ struct BoardCanvasView: View {
   @State private var showStickers = false
   @State private var showDeleted = false
   @State private var pendingSticker: Sticker?
+  @StateObject private var media = BoardMediaImports()
+  @State private var mediaPicker: MediaPicker?
+  @State private var showPhotoSources = false
+  @State private var imagePoint: CGPoint?
+
+  private enum MediaTarget { case image(CGPoint?), gallery, append(String) }
+  private struct MediaPicker: Identifiable {
+    let id = UUID()
+    let target: MediaTarget
+    let limit: Int
+    var camera = false
+  }
 
   private enum Tool { case select, text, marquee }
 
@@ -47,6 +59,8 @@ struct BoardCanvasView: View {
   private enum Sticker {
     case basic(type: String, color: String, char: String)
     case widget(BoardWidgetChoice)
+    case accountSticker(JSON)
+    case gallery
   }
   let items: [JSON]
   let arranged: [JSON]
@@ -60,6 +74,10 @@ struct BoardCanvasView: View {
 
   private var reduceMotion: Bool { motion == "true" || (motion == "system" && systemReduceMotion) }
 
+  private var mediaContext: BoardMediaContext {
+    BoardMediaContext(session: session, journey: journey, tripID: tripID, accountID: accountID)
+  }
+
   var body: some View {
     GeometryReader { geometry in
       // The custom tab bar can overlay TabView's content. Reserve only the overlap.
@@ -68,8 +86,8 @@ struct BoardCanvasView: View {
       let viewport = currentViewport(at: size)
       let display = movingViewport ?? viewport
       let visible = worldArea(display, size: size)
-      let eligible = BoardGIFPlayback.eligibleIDs(arranged, galleryIndices: galleryIndices,
-                                                  viewport: display, stage: size)
+      let eligible = Array(BoardGIFPlayback.eligibleIDs(arranged, galleryIndices: galleryIndices,
+                                                        viewport: display, stage: size).prefix(BoardGIFPlayback.limit))
       let playing = scenePhase == .active
         ? BoardGIFPlayback.selectedIDs(eligible, manual: reduceMotion ? manualGIFs : nil) : []
       let eligibleIDs = Set(eligible)
@@ -101,7 +119,14 @@ struct BoardCanvasView: View {
                 .position(display.toScreen(CGPoint(x: frame.midX, y: frame.midY)))
             }
           }
-          if ready && arranged.isEmpty {
+          ForEach(media.pending) { upload in
+            let rect = screenRect(upload.frame, display)
+            BoardUploadPlaceholderView(upload: upload, size: rect.size,
+                                       retry: { Task { await media.retry(upload.id, context: mediaContext) } },
+                                       remove: { media.remove(upload.id) })
+              .position(x: rect.midX, y: rect.midY)
+          }
+          if ready && arranged.isEmpty && media.pending.isEmpty {
             Text("白板上还没有内容").font(.subheadline).foregroundStyle(palette.muted)
               .frame(width: size.width, height: size.height)
               .allowsHitTesting(false)
@@ -132,13 +157,21 @@ struct BoardCanvasView: View {
 
         if let selection, session.actionsOpen, drag == nil, marquee == nil, context == nil {
           BoardActionMenus(session: session, popupVisible: $popupVisible, bounds: screenRect(selection.bounds, display), stage: size,
-                           align: align, onOpen: onOpen, onSchedule: { scheduleItem = $0 })
+                           align: align, onOpen: onOpen, onSchedule: { scheduleItem = $0 },
+                           onGalleryAdd: showGalleryPicker, onSaveSticker: saveSticker)
         }
 
         if let context {
           contextMenu(context, size: size, viewport: display)
         }
 
+        if let message = media.notice {
+          Text(message).font(.subheadline).padding(.horizontal, 14).padding(.vertical, 10)
+            .modifier(BoardMenuSurface())
+            .padding(.bottom, 122)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .accessibilityIdentifier("board.media.notice")
+        }
         if let message = session.deletionToast {
           HStack(spacing: 12) {
             Text(message).accessibilityIdentifier("board.deleted.toast")
@@ -163,6 +196,10 @@ struct BoardCanvasView: View {
               await session.add(type: type, color: color, char: char, viewport: display, stage: size)
             case .widget(let choice):
               await session.addWidget(choice, viewport: display, stage: size)
+            case .accountSticker(let sticker):
+              await media.addSticker(sticker, viewport: display, stage: size, context: mediaContext)
+            case .gallery:
+              mediaPicker = MediaPicker(target: .gallery, limit: 30)
             }
           }
         }
@@ -173,6 +210,27 @@ struct BoardCanvasView: View {
         } onWidget: { choice in
           pendingSticker = .widget(choice)
           showStickers = false
+        } onSticker: { sticker in
+          pendingSticker = .accountSticker(sticker)
+          showStickers = false
+        } onGallery: {
+          pendingSticker = .gallery
+          showStickers = false
+        }
+      }
+      .confirmationDialog("上传图片", isPresented: $showPhotoSources, titleVisibility: .visible) {
+        Button("从相册选择") { mediaPicker = MediaPicker(target: .image(imagePoint), limit: 12) }
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+          Button("拍照") { mediaPicker = MediaPicker(target: .image(imagePoint), limit: 1, camera: true) }
+        }
+      }
+      .sheet(item: $mediaPicker) { request in
+        if request.camera {
+          BoardCameraPicker { sources in receive(sources, request: request, viewport: display, stage: size) }
+        } else {
+          BoardPhotoPicker(limit: request.limit) { sources in
+            receive(sources, request: request, viewport: display, stage: size)
+          }
         }
       }
       .sheet(item: $scheduleItem) { item in
@@ -188,6 +246,9 @@ struct BoardCanvasView: View {
       .sheet(item: $session.editingItem) { item in
         if item["content"]["type"].string == "note" {
           BoardNoteEditor(session: session, item: item)
+        } else if item["content"]["type"].string == "gallery" {
+          BoardLiveGalleryEdit(store: session.store, itemID: item.id, context: mediaContext,
+                               baseURL: baseURL, initialIndex: galleryIndices[item.id, default: 0], imports: media)
         } else {
           BoardContentEditor(session: session, item: item)
         }
@@ -347,7 +408,7 @@ struct BoardCanvasView: View {
       if let drag {
         let anchor = drag.anchor
         commit(preview.frames, rotation: anchor == "rotate", fixedTextWidth: anchor?.hasPrefix("side-") == true,
-               widgetSizes: preview.widgetSizes)
+               widgetSizes: preview.widgetSizes, galleryRatios: preview.galleryRatios)
       } else if marquee != nil {
         tool = .select
       } else if let movingViewport {
@@ -499,18 +560,19 @@ struct BoardCanvasView: View {
   private func rendered(_ item: JSON) -> JSON {
     guard let frame = preview.frames[item.id] else { return item }
     let patch = BoardObjectTransform.patch(item, frame: frame, rotation: drag?.anchor == "rotate",
-                                           fixedTextWidth: drag?.anchor?.hasPrefix("side-") == true, widgetSize: preview.widgetSizes[item.id])
+                                           fixedTextWidth: drag?.anchor?.hasPrefix("side-") == true,
+                                           widgetSize: preview.widgetSizes[item.id], galleryRatio: preview.galleryRatios[item.id])
     var next = item
     for (key, value) in patch.dictionary { next[key] = value }
     return next
   }
 
   private func commit(_ frames: [String: BoardEditFrame], rotation: Bool = false, fixedTextWidth: Bool = false,
-                      widgetSizes: [String: String] = [:]) {
+                      widgetSizes: [String: String] = [:], galleryRatios: [String: String] = [:]) {
     let changes = arranged.compactMap { item -> (String, JSON)? in
       guard let frame = frames[item.id], !BoardEditContent.isLocked(item) else { return nil }
       let patch = BoardObjectTransform.patch(item, frame: frame, rotation: rotation, fixedTextWidth: fixedTextWidth,
-                                             widgetSize: widgetSizes[item.id])
+                                             widgetSize: widgetSizes[item.id], galleryRatio: galleryRatios[item.id])
       guard patch.dictionary.contains(where: { item[$0.key] != $0.value }) else { return nil }
       return (item.id, patch)
     }
@@ -531,6 +593,7 @@ struct BoardCanvasView: View {
   private func tools(_ size: CGSize, viewport: BoardViewport) -> some View {
     HStack(spacing: 0) {
       toolButton("贴纸", "plus", "add") { cancelTap(); showStickers = true }
+      toolButton("上传", "photo.badge.plus", "upload") { showImageSources(at: nil) }
       toolButton("选择", "cursorarrow", "select", active: tool == .select) { tool = .select }
       toolButton("文字", "textformat", "text", active: tool == .text) {
         if voiceOver {
@@ -586,6 +649,39 @@ struct BoardCanvasView: View {
     .accessibilityAddTraits(active ? [.isSelected] : [])
   }
 
+  private func showImageSources(at point: CGPoint?) {
+    cancelTap()
+    imagePoint = point
+    showPhotoSources = true
+  }
+
+  private func showGalleryPicker(_ item: JSON) {
+    let remaining = 30 - item["content"]["images"].array.count
+    if remaining > 0 { mediaPicker = MediaPicker(target: .append(item.id), limit: remaining) }
+  }
+
+  private func receive(_ sources: [BoardPhotoSource], request: MediaPicker, viewport: BoardViewport, stage: CGSize) {
+    mediaPicker = nil
+    let entryContext = mediaContext
+    Task {
+      switch request.target {
+      case .image(let point):
+        await media.addImages(sources, at: point, viewport: viewport, stage: stage, context: entryContext)
+      case .gallery:
+        await media.addGallery(sources, at: nil, viewport: viewport, stage: stage, context: entryContext)
+      case .append(let id):
+        await media.append(sources, to: id, context: entryContext)
+      }
+    }
+  }
+
+  private func saveSticker(_ item: JSON) {
+    Task {
+      do { media.notify(try await BoardAccountStickers.saveFromBoard(item: item, tripID: tripID, journey: journey)) }
+      catch { media.notify(error.localizedDescription) }
+    }
+  }
+
   private func addTextAtCenter(_ size: CGSize, viewport: BoardViewport) {
     let point = viewport.toWorld(CGPoint(x: size.width / 2, y: size.height / 2))
     Task { await session.addText(at: point, zoom: viewport.k) }
@@ -593,16 +689,18 @@ struct BoardCanvasView: View {
 
   private func contextMenu(_ menu: ContextMenu, size: CGSize, viewport: BoardViewport) -> some View {
     let width: CGFloat = 212
-    let height: CGFloat = menu.item ? 412 : 232
+    let height: CGFloat = menu.item ? 412 : 276
     return Group {
       if menu.item {
         BoardActionMenus(session: session, popupVisible: $popupVisible, bounds: .zero, stage: size, context: true,
-                         close: { context = nil }, align: align, onOpen: onOpen, onSchedule: { scheduleItem = $0 })
+                         close: { context = nil }, align: align, onOpen: onOpen, onSchedule: { scheduleItem = $0 },
+                         onGalleryAdd: showGalleryPicker, onSaveSticker: saveSticker)
       } else {
         VStack(alignment: .leading, spacing: 0) {
           contextButton("在这里贴便签", "note.text") { spawn("note", at: menu.point, viewport: viewport, size: size) }
           contextButton("在这里加待办", "checklist") { spawn("todo", at: menu.point, viewport: viewport, size: size) }
           contextButton("在这里画分区", "rectangle.dashed") { spawn("section", at: menu.point, viewport: viewport, size: size) }
+          contextButton("上传图片…", "photo.badge.plus") { showImageSources(at: viewport.toWorld(menu.point)) }
           Divider()
           contextButton("全选", "selection.pin.in.out") { session.select(Set(arranged.map(\.id))) }.disabled(arranged.isEmpty)
           contextButton("适应全板", "arrow.up.left.and.arrow.down.right") { save(fit(in: size)) }.disabled(arranged.isEmpty)
@@ -677,7 +775,17 @@ struct BoardCanvasView: View {
           }
         }
       }
-      if BoardEditContent.canEdit(item) {
+      if item["content"]["type"].string == "gallery" {
+        Button("调整显示") { session.beginEditing(item) }
+        if item["content"]["images"].array.count < 30 {
+          Button("添加图片") { showGalleryPicker(item) }
+        }
+        ForEach(BoardGalleryResize.ratios.filter { $0 != item["style"]["ratio"].string }, id: \.self) { ratio in
+          Button("切换为比例 " + ratio) {
+            Task { await session.applyPatches([(item.id, BoardGalleryResize.resize(item, ratio: ratio))]) }
+          }
+        }
+      } else if BoardEditContent.canEdit(item) {
         Button("编辑") { session.beginEditing(item) }
       }
       Button("向上移动") { offset([item], dx: 0, dy: -10) }
@@ -690,6 +798,9 @@ struct BoardCanvasView: View {
         Button("顺时针旋转") { rotate(item, by: 15) }
         Button("逆时针旋转") { rotate(item, by: -15) }
       }
+    }
+    if item["content"]["type"].string == "image", !item["content"]["assetId"].string.isEmpty {
+      Button("收藏到我的表情") { saveSticker(item) }
     }
     Button("置于顶层") { perform(on: item) { await session.bringToFront() } }
     Button("置于底层") { perform(on: item) { await session.sendToBack() } }

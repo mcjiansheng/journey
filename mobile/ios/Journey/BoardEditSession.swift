@@ -93,12 +93,23 @@ import Foundation
   }
 
   private func create(_ data: JSON, edit: Bool) async {
-    do {
-      let item = try await store.add(data)
-      push(.add([item.id]))
-      select([item.id])
-      if edit { beginEditing(item) }
-    } catch { self.error = error.localizedDescription }
+    do { try await insert(data, edit: edit) }
+    catch { self.error = error.localizedDescription }
+  }
+
+  private func insert(_ data: JSON, edit: Bool = false) async throws {
+    let item = try await store.add(data)
+    push(.add([item.id]))
+    select([item.id])
+    if edit { beginEditing(item) }
+  }
+
+  func createMedia(content: JSON, style: JSON, frame: CGRect) async throws {
+    try await insert(.object([
+      "content": content, "style": style,
+      "frame": BoardEditFrame(x: frame.minX, y: frame.minY, w: frame.width, h: frame.height).json,
+      "z": .number(BoardViewport.topZ(store.activeItems)),
+    ]))
   }
 
   func applyPatches(_ changes: [(String, JSON)]) async {
@@ -139,6 +150,9 @@ import Foundation
       var style = item["style"].dictionary
       for (key, value) in patch.dictionary { style[key] = value }
       var changes: [String: JSON] = ["style": .object(style)]
+      if item["content"]["type"].string == "gallery", let frameStyle = patch.dictionary["frameStyle"] {
+        changes["frame"] = BoardGalleryResize.reframe(item, frameStyle: frameStyle.string)["frame"]
+      }
       if item["content"]["type"].string == "text" {
         var restyled = item
         restyled["style"] = .object(style)
