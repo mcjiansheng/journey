@@ -21,7 +21,11 @@ import Observation
     await load(request) { url in try await assets.data(from: url, accountID: accountID) }
   }
 
-  func load(_ request: BoardMediaRequest, download: (URL) async throws -> Data) async {
+  func load(
+    _ request: BoardMediaRequest,
+    sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+    download: (URL) async throws -> Data
+  ) async {
     guard !Task.isCancelled else { return }
     failed = false
     isPlaying = false
@@ -52,7 +56,7 @@ import Observation
       isPlaying = true
       while true {
         let delay = await decoder.delay(position.frame)
-        try await Task.sleep(for: .seconds(delay))
+        try await sleep(.seconds(delay))
         position.frame += 1
         if position.frame == decoder.frameCount {
           position.loops += 1

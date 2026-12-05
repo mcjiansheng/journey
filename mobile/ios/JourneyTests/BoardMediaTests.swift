@@ -81,24 +81,13 @@ struct BoardMediaTests {
     let model = BoardMediaImageModel()
     let content: JSON = .object(["assetId": .string("gif-1"), "animated": .bool(true)])
     let data = try gif()
-    let limit = Task { @MainActor in
-      // A looping playback would be cancelled by this timeout.
-      try await Task.sleep(for: .seconds(3))
-    }
-    defer { limit.cancel() }
-    await withTaskGroup(of: Bool.self) { group in
-      group.addTask { @MainActor in
-        await model.load(request(content, pixelEdge: 240, playback: .once)) { _ in data }
-        return !Task.isCancelled
-      }
-      group.addTask {
-        _ = try? await limit.value
-        return false
-      }
-      #expect(await group.next() == true)
-      group.cancelAll()
-      limit.cancel()
-    }
+    var delays: [Duration] = []
+    await model.load(request(content, pixelEdge: 240, playback: .once), sleep: { delay in
+      delays.append(delay)
+      if delays.count > 2 { throw URLError(.cannotDecodeContentData) }
+    }) { _ in data }
+    #expect(delays == [.seconds(0.04), .seconds(0.17)])
+    #expect(model.failed == false)
     #expect(model.isPlaying == false)
     let last = try #require(model.image?.dataProvider?.data) as Data
     let decoder = try BoardMediaDecoder(data: data, maxPixelSize: 256)
