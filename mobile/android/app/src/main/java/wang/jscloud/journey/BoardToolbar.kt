@@ -1,21 +1,30 @@
 package wang.jscloud.journey
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.StickyNote2
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoFixNormal
+import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.HighlightAlt
@@ -60,7 +69,15 @@ fun BoardToolbar(
     onRedo: () -> Unit,
     palette: JourneyPalette,
     modifier: Modifier = Modifier,
+    penColor: String = "default",
+    hlColor: String = "yellow",
+    designColors: DesignTokens.Colors? = null,
 ) {
+    val penDotColor =
+        designColors?.let { resolveBoardTokenColor(PEN[penColor] ?: PEN.getValue("default"), it) }
+    val hlDotColor =
+        designColors?.let { resolveBoardTokenColor(HL[hlColor] ?: HL.getValue("yellow"), it) }
+
     Surface(
         modifier =
             modifier
@@ -76,32 +93,35 @@ fun BoardToolbar(
         shadowElevation = if (palette.reducedTransparency) 0.dp else 4.dp,
     ) {
         Row(
-            modifier = Modifier.height(46.dp).padding(horizontal = 6.dp),
+            modifier =
+                Modifier.height(46.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             IconButton(
                 onClick = onUndo,
                 enabled = canUndo,
-                modifier = Modifier.size(38.dp).semantics { testTag = "board-tool-undo" },
+                modifier = Modifier.size(34.dp).semantics { testTag = "board-tool-undo" },
             ) {
                 Icon(
                     Icons.AutoMirrored.Outlined.Undo,
                     contentDescription = "撤销",
                     tint = if (canUndo) palette.text else palette.muted.copy(alpha = 0.4f),
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             IconButton(
                 onClick = onRedo,
                 enabled = canRedo,
-                modifier = Modifier.size(38.dp).semantics { testTag = "board-tool-redo" },
+                modifier = Modifier.size(34.dp).semantics { testTag = "board-tool-redo" },
             ) {
                 Icon(
                     Icons.AutoMirrored.Outlined.Redo,
                     contentDescription = "重做",
                     tint = if (canRedo) palette.text else palette.muted.copy(alpha = 0.4f),
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
 
@@ -130,6 +150,32 @@ fun BoardToolbar(
                 tag = "board-tool-text",
                 palette = palette,
                 onClick = { onSelectTool(BoardTool.TEXT) },
+            )
+            ToolToggleButton(
+                icon = Icons.Outlined.Edit,
+                label = "画笔",
+                isSelected = activeTool == BoardTool.PEN,
+                tag = "board-tool-pen",
+                palette = palette,
+                dotColor = penDotColor,
+                onClick = { onSelectTool(BoardTool.PEN) },
+            )
+            ToolToggleButton(
+                icon = Icons.Outlined.BorderColor,
+                label = "荧光笔",
+                isSelected = activeTool == BoardTool.HIGHLIGHTER,
+                tag = "board-tool-highlighter",
+                palette = palette,
+                dotColor = hlDotColor,
+                onClick = { onSelectTool(BoardTool.HIGHLIGHTER) },
+            )
+            ToolToggleButton(
+                icon = Icons.Outlined.AutoFixNormal,
+                label = "橡皮",
+                isSelected = activeTool == BoardTool.ERASER,
+                tag = "board-tool-eraser",
+                palette = palette,
+                onClick = { onSelectTool(BoardTool.ERASER) },
             )
 
             VerticalDivider(modifier = Modifier.height(20.dp).padding(horizontal = 2.dp), color = palette.border)
@@ -161,11 +207,12 @@ private fun ToolToggleButton(
     isSelected: Boolean,
     tag: String,
     palette: JourneyPalette,
+    dotColor: Color? = null,
     onClick: () -> Unit,
 ) {
     Surface(
         modifier =
-            Modifier.size(38.dp)
+            Modifier.size(width = 34.dp, height = 38.dp)
                 .semantics {
                     testTag = tag
                     role = Role.Tab
@@ -181,8 +228,18 @@ private fun ToolToggleButton(
                 icon,
                 contentDescription = null,
                 tint = if (isSelected) palette.primary else palette.text,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(18.dp),
             )
+            if (dotColor != null) {
+                Box(
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter)
+                            .offset(y = (-3).dp)
+                            .size(6.dp)
+                            .background(dotColor, CircleShape)
+                            .border(1.dp, palette.elevated, CircleShape)
+                )
+            }
         }
     }
 }

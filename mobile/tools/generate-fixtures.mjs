@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import * as rich from '../../app/src/rich-text.js';
 import * as board from '../../app/src/board.js';
+import * as boardExport from '../../app/src/board-export.js';
 import * as boardPending from '../../app/src/board-pending.js';
 import * as geo from '../../app/src/board-geometry.js';
 import * as widgets from '../../app/src/board-widgets.js';
@@ -686,11 +687,29 @@ function boardGeometryFixture() {
   b.call('geoTiles', routeView, 352, 168);
   b.call('geoTiles', { lng: 120.15, lat: 30.26, zoom: 18 }, 168, 168, { maxZoom: 18 });
 
+  const ex = recorder(boardExport, 'app/src/board-export.js');
+  for (const [w, h] of [
+    [400, 300],
+    [1200, 800],
+    [2400, 2400],
+    [4000, 3000],
+    [6000, 4000],
+    [8000, 6000],
+    [10000, 200],
+    [200, 20000],
+    [32000, 400],
+    [80000, 500],
+    [25000, 20000],
+  ]) {
+    ex.call('exportScale', w, h);
+  }
+
   return {
     ...header(
       [
         'app/src/board.js',
         'app/src/board-geometry.js',
+        'app/src/board-export.js',
         'app/src/rich-text.js',
         'design/tokens.json',
       ],
@@ -716,6 +735,7 @@ function boardGeometryFixture() {
     cases: [
       ...b.cases.map((c) => ({ module: 'board', ...c })),
       ...g.cases.map((c) => ({ module: 'board-geometry', ...c })),
+      ...ex.cases.map((c) => ({ module: 'board-export', ...c })),
       ...tokenColorCases(),
     ],
   };

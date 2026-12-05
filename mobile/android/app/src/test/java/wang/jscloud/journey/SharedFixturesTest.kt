@@ -307,6 +307,24 @@ class SharedFixturesTest {
             assertEquals("pathD ${c.args}", c.result, actual)
         }
 
+        val simplifyCases = Fixtures.cases(boardGeo, "simplify", "board")
+        assertEquals(6, simplifyCases.size)
+        for (c in simplifyCases) {
+            val ptsArr = c.args.getJSONArray(0)
+            val pts = (0 until ptsArr.length()).map { idx ->
+                val p = ptsArr.getJSONArray(idx)
+                p.getDouble(0) to p.getDouble(1)
+            }
+            val simplified =
+                if (c.args.length() > 1 && !c.args.isNull(1)) simplify(pts, c.args.getDouble(1))
+                else simplify(pts)
+            val actualArr = JSONArray()
+            for ((px, py) in simplified) {
+                actualArr.put(JSONArray().apply { put(px); put(py) })
+            }
+            assertTrue("simplify ${c.args}", Fixtures.same(c.result, actualArr))
+        }
+
         val framesForCases = Fixtures.cases(boardGeo, "framesFor", "board")
         assertTrue(framesForCases.isNotEmpty())
         for (c in framesForCases) {
@@ -898,6 +916,35 @@ class SharedFixturesTest {
                 )
             assertEquals("strokeHit ${c.args}", c.result, actual)
         }
+
+        val finalizeStrokeCases = Fixtures.cases(boardGeo, "finalizeStroke", "board-geometry")
+        assertEquals(2, finalizeStrokeCases.size)
+        for (c in finalizeStrokeCases) {
+            val ptsArr = c.args.getJSONArray(0)
+            val pts = (0 until ptsArr.length()).map { idx ->
+                val p = ptsArr.getJSONArray(idx)
+                p.getDouble(0) to p.getDouble(1)
+            }
+            val limit = if (c.args.length() > 2 && !c.args.isNull(2)) c.args.getInt(2) else 1000
+            val finalized = finalizeStroke(pts, ::simplify, limit)
+            val actualFrame =
+                JSONObject().apply {
+                    put("x", finalized.frame.x)
+                    put("y", finalized.frame.y)
+                    put("w", finalized.frame.w)
+                    put("h", finalized.frame.h)
+                    put("scale", finalized.frame.scale)
+                }
+            val actualPts = JSONArray()
+            for ((px, py) in finalized.points) {
+                actualPts.put(JSONArray().apply { put(px); put(py) })
+            }
+            val actual = JSONObject().apply {
+                put("frame", actualFrame)
+                put("points", actualPts)
+            }
+            assertTrue("finalizeStroke ${c.args.length()}", Fixtures.same(c.result, actual))
+        }
     }
 
     @Test
@@ -951,6 +998,19 @@ class SharedFixturesTest {
             val cursor = c.args.getLong(1)
             val epoch = if (c.args.isNull(2)) null else c.args.getLong(2)
             assertEquals("isStaleResponse ${c.args}", c.result, isStaleResponse(res, cursor, epoch))
+        }
+    }
+
+    @Test
+    fun boardExportRulesMatchTheWebClient() {
+        val boardGeo = Fixtures.load("board-geometry.json")
+        val cases = Fixtures.cases(boardGeo, "exportScale", "board-export")
+        assertEquals(11, cases.size)
+        for (c in cases) {
+            val w = (c.args.get(0) as Number).toDouble()
+            val h = (c.args.get(1) as Number).toDouble()
+            val expected = (c.result as Number).toDouble()
+            assertEquals("exportScale ${c.args}", expected, exportScale(w, h), 1e-9)
         }
     }
 

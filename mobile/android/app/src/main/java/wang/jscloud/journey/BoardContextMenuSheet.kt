@@ -66,6 +66,7 @@ fun BoardContextMenuSheet(
     onDismiss: () -> Unit,
     onAddSpecAt: (BoardCreateSpec, BoardPoint) -> Unit,
     onPickImagesAt: (BoardPoint) -> Unit = {},
+    onExportImage: () -> Unit = {},
     onSelectAll: () -> Unit,
     onFitContent: () -> Unit,
     onEdit: (JSONObject) -> Unit,
@@ -119,6 +120,11 @@ fun BoardContextMenuSheet(
                     ContextMenuRow("适应全板", Icons.Outlined.FitScreen, palette.text, enabled = hasActiveItems) {
                         onDismiss()
                         onFitContent()
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = palette.border)
+                    ContextMenuRow("导出为图片", Icons.Outlined.Image, palette.text, enabled = hasActiveItems, tag = "board-ctx-export-image") {
+                        onDismiss()
+                        onExportImage()
                     }
                 } else {
                     val one = if (selectedItems.size == 1) selectedItems.first() else null

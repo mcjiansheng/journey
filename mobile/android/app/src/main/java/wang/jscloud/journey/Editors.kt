@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -415,7 +417,15 @@ fun LedgerScreen(s: JourneyStore, edit: (JSONObject?) -> Unit, onViewActivity: (
                 if (missing > 0) Text("$missing 笔待定金额")
             }
         }
-    Button({ edit(null) }) { Text("添加费用") }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { s.pinWidgetToBoard(obj("kind" to "expense"), "M") },
+            modifier = Modifier.semantics { testTag = "pin-expense-to-board" },
+        ) {
+            Text("贴到白板")
+        }
+        Button({ edit(null) }) { Text("添加费用") }
+    }
     if (rows.isEmpty()) Panel { Text("还没有费用记录") }
     val objects = s.objects("activity") + s.objects("day")
     var previousDate: String? = null

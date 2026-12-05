@@ -23,6 +23,9 @@ enum class BoardTool {
     SELECT,
     MARQUEE,
     TEXT,
+    PEN,
+    HIGHLIGHTER,
+    ERASER,
 }
 
 sealed class BoardCreateSpec {

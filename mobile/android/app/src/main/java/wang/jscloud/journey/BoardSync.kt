@@ -302,6 +302,52 @@ class BoardSyncController(
         return newItem
     }
 
+    /** Cached count of non-deleted items on `boardId`, or `null` if not cached yet. */
+    fun cachedActiveItemCount(tripId: String, boardId: String): Int? =
+        cache.read(tripId, boardId)?.items?.count { it.s("state") != "deleted" }
+
+    /**
+     * Appends a pinned widget directly to `boardId`'s cache (and live state if open),
+     * matching `pinWidgetToBoard` in `app/src/board-sync.js`.
+     */
+    suspend fun appendPinnedItem(
+        tripId: String,
+        boardId: String,
+        itemId: String,
+        patch: JSONObject,
+    ): JSONObject {
+        val now = nowProvider()
+        val raw =
+            patch.copyJson().apply {
+                put("id", itemId)
+                put("tripId", tripId)
+                put("boardId", boardId)
+                put("createdBy", currentUserId())
+                put("createdAt", now)
+                put("updatedAt", now)
+                put("state", "active")
+                put("generation", 0)
+            }
+        val newItem = normalizeBoardItem(raw)
+        val cached = cache.read(tripId, boardId)
+        val cachedItems = cached?.items.orEmpty().filterNot { it.s("id") == itemId } + newItem
+        cache.write(
+            tripId,
+            boardId,
+            BoardCacheEntry(
+                cursor = cached?.cursor ?: 0L,
+                epoch = cached?.epoch ?: 0L,
+                items = cachedItems,
+            ),
+        )
+        if (activeTripId == tripId && activeBoardId == boardId) {
+            expectLocal(itemId, obj("state" to "active"))
+            items = items.filterNot { it.s("id") == itemId } + newItem
+        }
+        enqueueMutation("create", itemId, "boardItem", patch, null)
+        return newItem
+    }
+
     suspend fun patchBoardItem(
         itemId: String,
         patch: JSONObject,
