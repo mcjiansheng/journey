@@ -105,7 +105,10 @@ import Foundation
   /// peers when the trip or the account changes.
   convenience init(journey: JourneyStore) {
     self.init(environment: .live(journey))
-    journey.onTripEvent { [weak self] trip, event in self?.receive(trip: trip, event: event) }
+    // The store keeps this presence for its whole life (`JourneyStore.presence`), so the
+    // subscription is never removed. `_ =`: Xcode 26's compiler refuses an unused function
+    // value even with `@discardableResult`.
+    _ = journey.onTripEvent { [weak self] trip, event in self?.receive(trip: trip, event: event) }
     journey.$selectedTrip.removeDuplicates().dropFirst()
       .sink { [weak self] _ in self?.forgetPeers() }.store(in: &observers)
     journey.$user.map(\.id).removeDuplicates().dropFirst()
