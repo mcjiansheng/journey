@@ -115,11 +115,38 @@ struct BoardNoteGlyphs: UIViewRepresentable {
 
     override func draw(_ rect: CGRect) {
       guard let layout else { return }
-      let manager = layout.manager
-      let glyphs = manager.glyphRange(forBoundingRect: bounds, in: layout.container)
-      manager.drawBackground(forGlyphRange: glyphs, at: .zero)
-      manager.drawGlyphs(forGlyphRange: glyphs, at: .zero)
-      BoardNoteLayout.drawMarkers(layout.markers, typography: layout.typography, at: .zero)
+      BoardNoteGlyphs.draw(layout, in: bounds)
     }
+  }
+
+  /// Draws into the current UIKit context, whose origin is the text's top-left corner.
+  static func draw(_ layout: BoardNoteLayout, in bounds: CGRect) {
+    let manager = layout.manager
+    let glyphs = manager.glyphRange(forBoundingRect: bounds, in: layout.container)
+    manager.drawBackground(forGlyphRange: glyphs, at: .zero)
+    manager.drawGlyphs(forGlyphRange: glyphs, at: .zero)
+    BoardNoteLayout.drawMarkers(layout.markers, typography: layout.typography, at: .zero)
+  }
+}
+
+/// A view backed by UIKit is blank in `ImageRenderer`, so exports draw the same layout
+/// through a canvas. Theme colours resolve for the exported appearance, not the app's.
+struct BoardNoteExportGlyphs: View {
+  @Environment(\.colorScheme) private var colorScheme
+  let layout: BoardNoteLayout
+  let size: CGSize
+
+  var body: some View {
+    let traits = UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+    Canvas { context, canvasSize in
+      context.withCGContext { cg in
+        traits.performAsCurrent {
+          UIGraphicsPushContext(cg)
+          BoardNoteGlyphs.draw(layout, in: CGRect(origin: .zero, size: canvasSize))
+          UIGraphicsPopContext()
+        }
+      }
+    }
+    .frame(width: size.width, height: size.height)
   }
 }

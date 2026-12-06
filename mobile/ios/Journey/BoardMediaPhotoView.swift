@@ -4,6 +4,8 @@ import SwiftUI
 struct BoardMediaPhotoView: View {
   @Environment(\.journeyPalette) private var palette
   @Environment(\.displayScale) private var displayScale
+  @Environment(\.boardImageExportResources) private var exportResources
+  @Environment(\.boardImageExportCapture) private var capture
   @State private var model = BoardMediaImageModel()
   @State private var attempt = 0
   var content: JSON
@@ -47,6 +49,35 @@ struct BoardMediaPhotoView: View {
   }
 
   var body: some View {
+    if let exportResources {
+      exportBody(exportResources)
+    } else {
+      liveBody
+    }
+  }
+
+  /// Export renders draw the picture loaded for the export; one that could not be read is
+  /// left out, as board-export.js does.
+  private func exportBody(_ resources: BoardImageExportResources) -> some View {
+    let request = BoardMediaRequest(
+      content: content, tripID: tripID, baseURL: baseURL,
+      pixelEdge: max(imageBox.width, imageBox.height) * resources.scale,
+      playback: BoardMediaRequest.isGIF(content) ? .automatic : .still, attempt: 0)
+    resources.collector?.photo(request, content: content)
+    let image = resources.photos[BoardImageExportResources.photoKey(request)]
+    return ZStack(alignment: .topLeading) {
+      if let image {
+        Image(decorative: image, scale: 1)
+          .resizable()
+          .frame(width: imageBox.width, height: imageBox.height)
+          .position(x: imageBox.midX, y: imageBox.midY)
+      }
+    }
+    .frame(width: size.width, height: size.height)
+    .clipped()
+  }
+
+  private var liveBody: some View {
     ZStack(alignment: .topLeading) {
       if let image = model.image {
         Image(decorative: image, scale: 1)
@@ -88,6 +119,9 @@ struct BoardMediaPhotoView: View {
     .task(id: request) {
       await model.load(request, accountID: accountID)
       if playback == .once && !Task.isCancelled { finishGIF() }
+    }
+    .onChange(of: model.image.map(ObjectIdentifier.init)) {
+      capture?.record(model.image, content: content)
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel(content["caption"].string.isEmpty ? "图片" : content["caption"].string)

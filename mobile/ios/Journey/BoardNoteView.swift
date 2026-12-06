@@ -3,6 +3,7 @@ import SwiftUI
 struct BoardNoteView: View {
   @Environment(\.journeyPalette) private var palette
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.boardImageExportResources) private var exportResources
   let item: JSON
   let size: CGSize
   let zoom: CGFloat
@@ -53,7 +54,15 @@ struct BoardNoteView: View {
     }
   }
 
-  private func noteText(_ layout: BoardNoteLayout, size: CGSize) -> some View {
+  @ViewBuilder private func noteText(_ layout: BoardNoteLayout, size: CGSize) -> some View {
+    if exportResources != nil {
+      BoardNoteExportGlyphs(layout: layout, size: size)
+    } else {
+      liveText(layout, size: size)
+    }
+  }
+
+  private func liveText(_ layout: BoardNoteLayout, size: CGSize) -> some View {
     BoardNoteGlyphs(layout: layout)
       .accessibilityHidden(true)
       .allowsHitTesting(false)

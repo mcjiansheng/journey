@@ -29,7 +29,6 @@ struct BoardCanvasView: View {
   @State private var popupVisible = false
   @State private var excluded: [CGRect] = []
   @State private var showStickers = false
-  @State private var showDeleted = false
   @State private var pendingSticker: Sticker?
   @StateObject private var media = BoardMediaImports()
   @State private var mediaPicker: MediaPicker?
@@ -70,6 +69,8 @@ struct BoardCanvasView: View {
   let baseURL: String
   let viewportKey: String
   let tabBarTop: CGFloat?
+  let exportRequest: UUID?
+  let onExport: ([String: Int]) -> Void
   let onOpen: (BoardWidgetDestination) -> Void
 
   private var reduceMotion: Bool { motion == "true" || (motion == "system" && systemReduceMotion) }
@@ -276,7 +277,6 @@ struct BoardCanvasView: View {
           BoardContentEditor(session: session, item: item)
         }
       }
-      .sheet(isPresented: $showDeleted) { recentDeletions }
       .alert("白板", isPresented: Binding(
         get: { session.error != nil }, set: { if !$0 { session.error = nil } })) {
           Button("好") { session.error = nil }
@@ -285,6 +285,9 @@ struct BoardCanvasView: View {
       .onChange(of: eligibleIDs) { _, ids in manualGIFs.formIntersection(ids) }
       .onChange(of: scenePhase) { _, phase in if phase != .active { manualGIFs.removeAll() } }
       .onChange(of: reduceMotion) { manualGIFs.removeAll() }
+      .onChange(of: exportRequest) {
+        if exportRequest != nil { startExport() }
+      }
       .onChange(of: tool) {
         drawing.cancelDrag()
         drawing.stopPoints()
@@ -410,7 +413,7 @@ struct BoardCanvasView: View {
   }
 
   private func canHandleInput(_ point: CGPoint) -> Bool {
-    ready && !voiceOver && !popupVisible && !showStickers && !showDeleted && session.editingItem == nil
+    ready && !voiceOver && !popupVisible && !showStickers && session.editingItem == nil
       && scheduleItem == nil && session.error == nil && !excluded.contains { $0.contains(point) }
   }
 
@@ -679,8 +682,6 @@ struct BoardCanvasView: View {
             Button("逆时针旋转") { transformSelection(rotation: -15) }
           }
         }
-        Button("最近删除") { showDeleted = true }
-          .accessibilityIdentifier("board.tools.deletions")
       } label: {
         Image(systemName: "ellipsis").font(.subheadline.weight(.medium))
           .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -737,6 +738,15 @@ struct BoardCanvasView: View {
     }
   }
 
+  /// Board.jsx `exportImage`: drop the selection, editing and menus first.
+  private func startExport() {
+    cancelTap()
+    context = nil
+    session.select([])
+    session.editingItem = nil
+    onExport(galleryIndices)
+  }
+
   private func addTextAtCenter(_ size: CGSize, viewport: BoardViewport) {
     let point = viewport.toWorld(CGPoint(x: size.width / 2, y: size.height / 2))
     Task { await session.addText(at: point, zoom: viewport.k) }
@@ -744,7 +754,7 @@ struct BoardCanvasView: View {
 
   private func contextMenu(_ menu: ContextMenu, size: CGSize, viewport: BoardViewport) -> some View {
     let width: CGFloat = 212
-    let height: CGFloat = menu.item ? 412 : 276
+    let height: CGFloat = menu.item ? 412 : 322
     return Group {
       if menu.item {
         BoardActionMenus(session: session, popupVisible: $popupVisible, bounds: .zero, stage: size, context: true,
@@ -759,6 +769,9 @@ struct BoardCanvasView: View {
           Divider()
           contextButton("全选", "selection.pin.in.out") { session.select(Set(arranged.map(\.id))) }.disabled(arranged.isEmpty)
           contextButton("适应全板", "arrow.up.left.and.arrow.down.right") { save(fit(in: size)) }.disabled(arranged.isEmpty)
+          Divider()
+          contextButton("导出为图片", "photo") { startExport() }.disabled(arranged.isEmpty)
+            .accessibilityIdentifier("board.context.export")
         }.buttonStyle(.plain)
       }
     }
@@ -780,33 +793,6 @@ struct BoardCanvasView: View {
 
   private func spawn(_ type: String, at point: CGPoint, viewport: BoardViewport, size: CGSize) {
     Task { await session.add(type: type, at: viewport.toWorld(point), viewport: viewport, stage: size) }
-  }
-
-  private var recentDeletions: some View {
-    NavigationStack {
-      Group {
-        if session.recentItems.isEmpty {
-          ContentUnavailableView("没有已删除的内容", systemImage: "trash")
-        } else {
-          List(session.recentItems) { item in
-            HStack {
-              VStack(alignment: .leading) {
-                Text(BoardEditContent.recentTitle(item)).lineLimit(2)
-                if item["updatedAt"].number > 0 {
-                  Text(Date(timeIntervalSince1970: item["updatedAt"].number / 1000).formatted(date: .omitted, time: .shortened))
-                    .font(.caption).foregroundStyle(.secondary)
-                }
-              }
-              Spacer()
-              Button("恢复") { Task { await session.restore(item.id) } }
-                .accessibilityIdentifier("board.deleted.restore." + item.id)
-            }
-          }
-        }
-      }
-      .navigationTitle("最近删除").navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showDeleted = false } } }
-    }
   }
 
   @ViewBuilder private func objectActions(_ item: JSON) -> some View {

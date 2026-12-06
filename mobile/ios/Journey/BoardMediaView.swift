@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BoardMediaView: View {
   @Environment(\.journeyPalette) private var palette
+  @Environment(\.boardImageExportResources) private var exportResources
   var item: JSON
   var size: CGSize
   var imageZoom: CGFloat
@@ -76,7 +77,7 @@ struct BoardMediaView: View {
       .shadow(color: .black.opacity(frameStyle == "sticker" ? 0.2 : 0.22),
               radius: frameStyle == "sticker" ? 5 : 7, y: frameStyle == "sticker" ? 3 : 4)
       if frameStyle == "tape" { BoardMediaTapeView(size: size) }
-      if gallery && images.count > 1 {
+      if gallery && images.count > 1 && exportResources == nil {
         BoardMediaGalleryControls(index: currentIndex, count: images.count, size: windowSize,
                                   previous: previous, next: next)
           .offset(x: padding.leading, y: padding.top)

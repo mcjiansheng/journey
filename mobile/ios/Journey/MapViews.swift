@@ -329,6 +329,7 @@ struct TripMapView: View {
             if let f = result.favorites.first(where: {
               MapFilterResult.placeKey($0["payload"]) == MapFilterResult.placeKey(pin.place)
             }) {
+              BoardPinButton(target: .favorite(f.id), afterTap: { selected = nil })
               Section("标记") {
                 HStack { Text("已收藏"); FavoriteMarkBadge(mark: f["payload"]["mark"].isNull ? defaultMark : f["payload"]["mark"]) }
                 ForEach(result.presets) { preset in Button {

@@ -492,6 +492,8 @@ struct WorkspaceView: View {
   @State private var focusedActivity: JSON?
   @State private var focusedDayID: String?
   @State private var focusedFavoriteID: String?
+  @State private var selectedBoardID: String?
+  @State private var pinNotice: UUID?
   @State private var profile = false
   @State private var tabBarTop: CGFloat?
   var body: some View {
@@ -500,13 +502,32 @@ struct WorkspaceView: View {
       NavigationStack { TripMapView(focusedFavoriteID: focusedFavoriteID).toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("map")
       NavigationStack {
         if tab == "board" {
-          BoardView(tabBarTop: tabBarTop, onOpen: openWidget).toolbar { personalToolbar }
+          BoardView(tabBarTop: tabBarTop, selectedBoardID: $selectedBoardID, onOpen: openWidget).toolbar { personalToolbar }
             .onDisappear { store.boards.close() }
         }
       }.toolbar(.hidden, for: .tabBar).tag("board")
       NavigationStack { ExpensesView().toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("ledger")
       NavigationStack { ManageView().toolbar { personalToolbar } }.toolbar(.hidden, for: .tabBar).tag("settings")
     }.sheet(isPresented: $profile) { ProfileView() }
+    .environment(\.boardPinAction, pinWidget)
+    .overlay(alignment: .bottom) {
+      if pinNotice != nil {
+        Text("已贴到白板")
+          .font(.subheadline)
+          .foregroundStyle(palette.text)
+          .padding(.horizontal, 16).padding(.vertical, 12)
+          .background(palette.surface, in: Capsule())
+          .overlay { Capsule().strokeBorder(palette.border) }
+          .padding(.bottom, 72)
+          .allowsHitTesting(false)
+          .accessibilityIdentifier("board.pin.notice")
+      }
+    }
+    .task(id: pinNotice) {
+      guard pinNotice != nil else { return }
+      do { try await Task.sleep(for: .seconds(3)) } catch { return }
+      pinNotice = nil
+    }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       JourneyTabBar(selection: $tab)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { tabBarTop = $0 }
@@ -532,11 +553,38 @@ struct WorkspaceView: View {
       }
     }
     .onAppear {
-      if let id = store.selectedTrip, let p = store.cache.contexts[id]?["page"].string, !p.isEmpty {
-        tab = p
+      if let id = store.selectedTrip {
+        let context = store.cache.contexts[id]
+        let boardID = context?["board"]["boardId"].string ?? ""
+        if !boardID.isEmpty { selectedBoardID = boardID }
+        if let page = context?["page"].string, !page.isEmpty { tab = page }
       }
     }
+    .onChange(of: store.selectedTrip) {
+      pinNotice = nil
+      let boardID = store.selectedTrip.flatMap { store.cache.contexts[$0] }?["board"]["boardId"].string ?? ""
+      selectedBoardID = boardID.isEmpty ? nil : boardID
+    }
   }
+
+  private func pinWidget(_ target: BoardPinTarget) {
+    guard let tripID = store.selectedTrip else { return }
+    let accountID = store.user.id
+    let boardID = BoardPinning.boardID(in: store.objects)
+    let item = BoardPinning.item(for: target)
+    store.perform {
+      try await store.boards.pin(item, to: boardID, expectedTrip: tripID, expectedAccount: accountID)
+      guard store.selectedTrip == tripID, store.user.id == accountID else { return }
+      selectedBoardID = boardID
+      var context = store.cache.contexts[tripID] ?? .object([:])
+      context["board"]["boardId"] = .string(boardID)
+      store.cache.contexts[tripID] = context
+      tab = "board"
+      pinNotice = UUID()
+      UIAccessibility.post(notification: .announcement, argument: "已贴到白板")
+    }
+  }
+
   private func openWidget(_ target: BoardWidgetDestination) {
     switch target {
     case .activity(let id):

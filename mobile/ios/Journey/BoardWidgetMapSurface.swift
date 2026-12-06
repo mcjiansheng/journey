@@ -3,6 +3,7 @@ import SwiftUI
 struct BoardWidgetMapSurface: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.journeyPalette) private var palette
+  @Environment(\.boardImageExportResources) private var exportResources
   @StateObject private var imagery = BoardWidgetMapImagery()
   @ObservedObject private var connectivity = BoardWidgetMapConnectivity.shared
   let seed: String
@@ -32,8 +33,18 @@ struct BoardWidgetMapSurface: View {
     }
     return .null
   }
+  /// An export loads the real map whatever the zoom (Board.jsx `mapDetail`).
+  private var exportMap: BoardImageExportResources.Map? {
+    exportResources?.maps[
+      BoardImageExportResources.mapKey(view: view, width: width, height: height, style: style)]
+  }
+  private var layer: BoardWidgetMapImagery.ImageLayer {
+    exportResources == nil ? imagery.layer : exportMap?.layer ?? .sketch
+  }
+  private var fallback: Bool { exportResources == nil ? imagery.fallback : exportMap?.fallback ?? false }
+  private var detailed: Bool { exportResources != nil || zoom >= 0.4 }
   private var real: Bool {
-    switch imagery.layer {
+    switch layer {
     case .sketch: return false
     default: return true
     }
@@ -43,10 +54,13 @@ struct BoardWidgetMapSurface: View {
   }
 
   var body: some View {
+    if let collector = exportResources?.collector, !view.isNull, style != "sketch" {
+      let _ = collector.map(view: view, width: width, height: height, style: style)
+    }
     ZStack(alignment: .topLeading) {
       mapLayer
       routeOverlay
-      if (imagery.fallback || !connectivity.online) && zoom >= 0.4 && !view.isNull
+      if (fallback || !connectivity.online) && detailed && !view.isNull
         && style != "sketch"
       {
         Text(connectivity.online ? "地图未载入" : "离线").font(.system(size: 9, weight: .medium))
@@ -67,7 +81,7 @@ struct BoardWidgetMapSurface: View {
 
   @ViewBuilder private var mapLayer: some View {
     Group {
-      switch imagery.layer {
+      switch layer {
       case .sketch:
         Canvas { context, _ in
           context.fill(

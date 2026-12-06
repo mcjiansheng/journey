@@ -152,7 +152,10 @@ struct ItineraryView: View {
           Menu {
             Button("调整顺序") { editMode = .active }
             Button("与另一天交换") { swapping = true }
-            if let current { ItineraryDayDeletion(day: current) }
+            if let current {
+              BoardPinButton(target: .day(current.id))
+              ItineraryDayDeletion(day: current)
+            }
           } label: {
             Image(systemName: "ellipsis.circle")
           }.accessibilityLabel("当天操作").accessibilityIdentifier("itinerary.dayActions")
@@ -251,7 +254,10 @@ struct LifecycleMenu: View {
     if let route {
       Button("编辑路程", systemImage: "arrow.triangle.turn.up.right.diamond", action: route)
     }
-    if object["kind"].string == "activity" { expression("notParticipating", "我不参加") }
+    if object["kind"].string == "activity" {
+      expression("notParticipating", "我不参加")
+      if object["state"].string == "active" { BoardPinButton(target: .activity(object.id)) }
+    }
     expression(
       object["state"].string == "deleted" ? "wishRestore" : "wishDelete",
       object["state"].string == "deleted" ? "希望恢复" : "希望删除")
@@ -294,7 +300,8 @@ struct LifecycleActions: View {
         LifecycleMenu(object: object, edit: edit, route: route)
       } label: {
         Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
-      }.accessibilityLabel("更多操作").buttonStyle(.plain).foregroundStyle(palette.accent)
+      }.accessibilityLabel("更多操作").accessibilityIdentifier("object.more." + object.id)
+        .buttonStyle(.plain).foregroundStyle(palette.accent)
     }.font(.caption)
   }
 }

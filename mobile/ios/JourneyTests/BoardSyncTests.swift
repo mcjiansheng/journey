@@ -632,6 +632,40 @@ extension BoardSyncTests {
     XCTAssertEqual(store.boards.items.map(\.id), ["a", id])
   }
 
+  @MainActor func testPinToAClosedBoardSurvivesOpeningBeforeTheCreateUploads() async throws {
+    let server = BoardMockServer()
+    let directory = temporaryDirectory()
+    defer {
+      BoardMockProtocol.handler = nil
+      try? FileManager.default.removeItem(at: directory)
+    }
+    server.put(server.object("old", x: 10, text: "集合"))
+    let store = try await signedIn(server, directory: directory)
+    server.operationsOffline = true
+    let item = try await store.boards.pin(.object([
+      "content": .object(["type": .string("widget"), "kind": .string("expense")]),
+      "style": .object(["size": .string("M")]),
+      "frame": .object(["x": .number(200), "y": .number(150), "w": .number(352), "h": .number(168)]),
+      "z": .number(1),
+    ]), to: "default-board", expectedTrip: "trip", expectedAccount: store.user.id)
+    XCTAssertEqual(store.boards.boardID, "")
+    XCTAssertTrue(itemRequests.isEmpty)
+    try await eventually("queued create attempts to upload") { store.cache.queue.first?.receiptUnknown == true }
+    XCTAssertEqual(store.cache.queue.first?.body["patch"]["boardId"].string, "default-board")
+
+    await store.boards.open("default-board")
+    XCTAssertEqual(store.boards.activeItems.map(\.id), ["old", item.id])
+    await store.boards.refresh()
+    XCTAssertEqual(store.boards.activeItems.map(\.id), ["old", item.id])
+
+    server.operationsOffline = false
+    await store.flush()
+    try await eventually("queued create completed") { store.cache.queue.isEmpty }
+    await store.boards.refresh()
+    XCTAssertEqual(store.boards.activeItems.map(\.id), ["old", item.id])
+    XCTAssertEqual(store.boards.activeItems.last?["content"]["kind"].string, "expense")
+  }
+
   @MainActor func testPendingChangeSurvivesAnOlderServerCopy() async throws {
     let server = BoardMockServer()
     let directory = temporaryDirectory()

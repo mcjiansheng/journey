@@ -195,6 +195,9 @@ struct ExpensesView: View {
     }.navigationTitle("费用").navigationBarTitleDisplayMode(.large)
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
+          BoardPinButton(target: .expense)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
           Button {
             adding = true
           } label: {

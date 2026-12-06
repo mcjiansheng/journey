@@ -117,7 +117,7 @@ import UIKit
   private func loadOnce() async {
     let token = token
     defer { if token == self.token { loading = false } }
-    let cached = readCache()
+    let cached = readCache(at: openCacheURL())
     if let cached {
       items = cached["items"].array.map(BoardItems.normalize)
       cursor = JSRules.truthy(cached["cursor"]) ? cached["cursor"].number : 0
@@ -177,7 +177,14 @@ import UIKit
   }
 
   private func accept(_ response: JSON, items fromServer: [JSON]) {
-    items = BoardPending.reconcile(fromServer, local: items, pending: &pending, now: now())
+    let reconciled = BoardPending.reconcile(fromServer, local: items, pending: &pending, now: now())
+    // A pin can already be in this board's cache while its create is still queued.
+    let queuedCreates = Set((journey?.cache.queue ?? []).lazy.filter {
+      $0.tripID == self.tripID && $0.body["objectType"].string == "boardItem"
+        && $0.body["kind"].string == "create" && $0.body["patch"]["boardId"].string == self.boardID
+    }.map { $0.body["objectId"].string })
+    let received = Set(reconciled.map(\.id))
+    items = reconciled + items.filter { queuedCreates.contains($0.id) && !received.contains($0.id) }
     cursor = JSRules.truthy(response["cursor"]) ? response["cursor"].number : 0
     epoch = JSRules.truthy(response["epoch"]) ? response["epoch"].number : 0
     writeCache()
@@ -221,7 +228,9 @@ import UIKit
     _ id: String, previous: [JSON], previousPending: BoardPending.Entry?,
     _ operation: () async throws -> Void
   ) async throws {
+    let submittedToken = token
     do { try await operation() } catch {
+      guard token == submittedToken else { throw error }
       items = previous
       if let previousPending { pending.set(id, previousPending) } else { pending.remove(id) }
       writeCache()
@@ -232,6 +241,52 @@ import UIKit
   /// Add an item (`{ content, frame, z, style?, linkedActivityId? }`) to the open board.
   @discardableResult func add(_ data: JSON) async throws -> JSON {
     guard !tripID.isEmpty, !boardID.isEmpty else { throw APIError(message: "请先打开白板") }
+    let (trip, board, owner) = (tripID, boardID, account)
+    let item = newItem(data, tripID: trip, boardID: board, account: owner)
+    let previous = items
+    let previousPending = pending[item.id]
+    appendLocal(item)
+    try await submit(item.id, previous: previous, previousPending: previousPending) {
+      try await self.enqueueCreate(item, tripID: trip, boardID: board, account: owner)
+    }
+    return item
+  }
+
+  /// An action on another page can pin a widget before its board has been opened.
+  @discardableResult func pin(
+    _ data: JSON, to boardID: String, expectedTrip: String, expectedAccount: String
+  ) async throws -> JSON {
+    let journey = try journeyStore()
+    guard journey.selectedTrip == expectedTrip, journey.user.id == expectedAccount else {
+      throw APIError(message: "当前旅程或账号已切换，请重试")
+    }
+    if tripID == expectedTrip, self.boardID == boardID, account == expectedAccount {
+      return try await add(data)
+    }
+
+    let item = newItem(data, tripID: expectedTrip, boardID: boardID, account: expectedAccount)
+    try await enqueueCreate(item, tripID: expectedTrip, boardID: boardID, account: expectedAccount)
+    if journey.user.id == expectedAccount {
+      if tripID == expectedTrip, self.boardID == boardID, account == expectedAccount {
+        if !items.contains(where: { $0.id == item.id }) { appendLocal(item) }
+      } else if let url = cacheURL(tripID: expectedTrip, boardID: boardID) {
+        var cached = readCache(at: url) ?? .object(["cursor": .number(0), "epoch": .null])
+        if !cached["items"].array.contains(where: { $0.id == item.id }) {
+          cached["items"] = .array(cached["items"].array + [item])
+          writeCache(cached, at: url)
+        }
+      }
+    }
+    return item
+  }
+
+  private func appendLocal(_ item: JSON) {
+    expectLocal(item.id, .object(["state": .string("active")]))
+    items.append(item)
+    writeCache()
+  }
+
+  private func newItem(_ data: JSON, tripID: String, boardID: String, account: String) -> JSON {
     let at = now()
     let id = data["id"].string.isEmpty ? UUID().uuidString.lowercased() : data["id"].string
     var fields: [String: JSON] = [
@@ -240,24 +295,18 @@ import UIKit
       "state": .string("active"), "generation": .number(0),
     ]
     for (key, value) in data.dictionary { fields[key] = value }
-    let item = BoardItems.normalize(.object(fields))
-    let previous = items
-    let previousPending = pending[id]
-    expectLocal(id, .object(["state": .string("active")]))
-    items.append(item)
-    writeCache()
+    return BoardItems.normalize(.object(fields))
+  }
+
+  private func enqueueCreate(_ item: JSON, tripID: String, boardID: String, account: String) async throws {
     let patch: JSON = .object([
       "boardId": .string(boardID), "content": item["content"], "style": item["style"],
       "frame": item["frame"], "z": JSRules.truthy(item["z"]) ? item["z"] : .number(0),
       "linkedActivityId": JSRules.truthy(item["linkedActivityId"]) ? item["linkedActivityId"] : .null,
     ])
-    let (trip, account) = (tripID, account)
-    try await submit(id, previous: previous, previousPending: previousPending) {
-      try await self.journeyStore().mutate(
-        kind: "create", type: "boardItem", patch: patch, id: id, expectedTrip: trip,
-        expectedAccount: account)
-    }
-    return item
+    try await journeyStore().mutate(
+      kind: "create", type: "boardItem", patch: patch, id: item.id, expectedTrip: tripID,
+      expectedAccount: account)
   }
 
   /// Change one or more of an item's groups (frame, z, content, style, linkedActivityId;
@@ -339,22 +388,32 @@ import UIKit
     guard let account = journey?.boardCacheDirectory() else { return nil }
     return account.appending(path: tripID, directoryHint: .isDirectory)
   }
-  private func cacheURL() -> URL? {
-    guard !boardID.isEmpty, account == journey?.user.id else { return nil }
-    return directory(tripID: tripID)?.appending(path: boardID + ".json")
+  private func cacheURL(tripID: String, boardID: String) -> URL? {
+    directory(tripID: tripID)?.appending(path: boardID + ".json")
   }
-  private func readCache() -> JSON? {
-    guard let url = cacheURL(), let data = try? Data(contentsOf: url),
+  private func openCacheURL() -> URL? {
+    guard !boardID.isEmpty, account == journey?.user.id else { return nil }
+    return cacheURL(tripID: tripID, boardID: boardID)
+  }
+  /// Objects on another board as last cached on this device (the switcher's 「N 项」).
+  func cachedCount(tripID: String, boardID: String) -> Int? {
+    readCache(at: cacheURL(tripID: tripID, boardID: boardID))?["items"].array
+      .filter { $0["state"].string != "deleted" }.count
+  }
+  private func readCache(at url: URL?) -> JSON? {
+    guard let url, let data = try? Data(contentsOf: url),
       let cached = try? JSONDecoder().decode(JSON.self, from: data),
       case .array = cached["items"]
     else { return nil }
     return cached
   }
   private func writeCache() {
-    guard let url = cacheURL() else { return }
-    let value: JSON = .object([
+    guard let url = openCacheURL() else { return }
+    writeCache(.object([
       "cursor": .number(cursor), "epoch": epoch.map(JSON.number) ?? .null, "items": .array(items),
-    ])
+    ]), at: url)
+  }
+  private func writeCache(_ value: JSON, at url: URL) {
     // A failed cache write only costs a full read next time; the server holds the truth.
     try? FileManager.default.createDirectory(
       at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
