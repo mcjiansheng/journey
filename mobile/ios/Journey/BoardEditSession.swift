@@ -97,11 +97,18 @@ import Foundation
     catch { self.error = error.localizedDescription }
   }
 
-  private func insert(_ data: JSON, edit: Bool = false) async throws {
+  private func insert(_ data: JSON, edit: Bool = false, selecting: Bool = true) async throws {
     let item = try await store.add(data)
     push(.add([item.id]))
-    select([item.id])
+    if selecting { select([item.id]) }
     if edit { beginEditing(item) }
+  }
+
+  func addStroke(_ draft: JSON) async {
+    var data = draft
+    data["z"] = .number(BoardViewport.topZ(store.activeItems))
+    do { try await insert(data, selecting: false) }
+    catch { self.error = error.localizedDescription }
   }
 
   func createMedia(content: JSON, style: JSON, frame: CGRect) async throws {
@@ -207,7 +214,16 @@ import Foundation
   }
 
   func deleteSelected() async {
-    let ids = selectedItems.map(\.id)
+    await deleteItems(selectedItems.map(\.id), showToast: true)
+    select([])
+  }
+
+  func eraseStrokes(_ ids: [String]) async {
+    let targets = Set(store.activeItems.filter(BoardDrawingInteraction.canErase).map(\.id))
+    await deleteItems(ids.filter(targets.contains), showToast: false)
+  }
+
+  private func deleteItems(_ ids: [String], showToast: Bool) async {
     var completed: [String] = []
     for id in ids {
       do { try await store.delete(id); completed.append(id) }
@@ -215,6 +231,7 @@ import Foundation
     }
     if !completed.isEmpty {
       push(.delete(completed))
+      guard showToast else { return }
       deletedToastIDs = completed
       deletionToast = completed.count == 1 ? "已删除" : "已删除 \(completed.count) 个对象"
       toastTask?.cancel()
@@ -224,7 +241,6 @@ import Foundation
         self?.deletionToast = nil
       }
     }
-    select([])
   }
 
   func undoDeletion() async {

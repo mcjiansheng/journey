@@ -13,7 +13,9 @@ struct BoardCanvasView: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @AppStorage("journey.boardSnap") private var snapping = true
   @ObservedObject var session: BoardEditSession
-  @State private var tool: Tool = .select
+  @State private var tool: BoardCanvasTool = .select
+  @State private var drawingOptions = BoardDrawingOptions()
+  @State private var drawing = BoardDrawingInteraction()
   @State private var press: Press?
   @State private var drag: BoardObjectTransform?
   @State private var preview = BoardTransformPreview()
@@ -41,8 +43,6 @@ struct BoardCanvasView: View {
     let limit: Int
     var camera = false
   }
-
-  private enum Tool { case select, text, marquee }
 
   private struct Press {
     var point: CGPoint
@@ -101,7 +101,8 @@ struct BoardCanvasView: View {
             let item = rendered(original)
             let frame = BoardViewport.frame(item)
             let bounds = BoardSelectionShape.displayFrame(item)
-            if onStage(BoardEditGeometry.frameBounds(bounds), in: visible) || eligibleIDs.contains(item.id) {
+            if !drawing.erased.contains(item.id),
+               onStage(BoardEditGeometry.frameBounds(bounds), in: visible) || eligibleIDs.contains(item.id) {
               let playback: BoardGIFPlayback = playing.contains(item.id)
                 ? (reduceMotion ? .once : .automatic) : .still
               BoardObjectView(
@@ -116,6 +117,10 @@ struct BoardCanvasView: View {
                 toggleNote: { index in Task { await session.toggleNoteChecklist(original, index: index) } })
                 .accessibilityAction { choose(original) }
                 .accessibilityActions { objectActions(original) }
+                .modifier(BoardStrokeEraserAccessibility(
+                  enabled: voiceOver && tool == .eraser && BoardDrawingInteraction.canErase(original),
+                  item: original, erase: { Task { await session.eraseStrokes([original.id]) } }))
+                .allowsHitTesting(!tool.isDrawing || voiceOver)
                 .position(display.toScreen(CGPoint(x: frame.midX, y: frame.midY)))
             }
           }
@@ -131,6 +136,7 @@ struct BoardCanvasView: View {
               .frame(width: size.width, height: size.height)
               .allowsHitTesting(false)
           }
+          BoardDrawingOverlay(drawing: drawing, ink: drawingOptions.ink(for: tool), viewport: display)
           BoardSelectionOverlay(selection: selection, viewport: display, marquee: marquee,
                                 preview: preview, items: session.selectedItems,
                                 transforming: drag?.anchor != nil)
@@ -143,12 +149,29 @@ struct BoardCanvasView: View {
         .background {
           BoardStageInput(
             shouldStart: { point in canHandleInput(point) },
-            onEvent: { event in input(event, in: size) })
+            onEvent: { event in input(event, in: size) },
+            allowsHold: !tool.isDrawing, collectsCoalescedMoves: tool.drawsStroke)
         }
 
-        tools(size, viewport: display)
-          .padding(.top, 8)
-          .frame(maxWidth: .infinity, alignment: .center)
+        VStack(spacing: 6) {
+          tools(size, viewport: display)
+          BoardDrawingTools(
+            tool: tool, options: $drawingOptions, pointMode: drawing.cursor != nil,
+            selectTool: chooseDrawingTool, togglePoints: { drawing.togglePoints(in: size) })
+            .disabled(!ready)
+        }
+        .padding(.top, 8)
+        .frame(maxWidth: .infinity, alignment: .center)
+
+        if drawing.cursor != nil {
+          BoardDrawingPointControls(
+            canFinish: drawing.vertices.count >= 2,
+            move: { drawing.moveCursor(by: $0, in: size) },
+            mark: { drawing.mark(in: display) },
+            finish: { saveStroke(drawing.finishPoints()) })
+            .padding(.bottom, 64)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
 
         controls(in: size, viewport: display)
           .boardInputExcluded()
@@ -262,6 +285,10 @@ struct BoardCanvasView: View {
       .onChange(of: eligibleIDs) { _, ids in manualGIFs.formIntersection(ids) }
       .onChange(of: scenePhase) { _, phase in if phase != .active { manualGIFs.removeAll() } }
       .onChange(of: reduceMotion) { manualGIFs.removeAll() }
+      .onChange(of: tool) {
+        drawing.cancelDrag()
+        drawing.stopPoints()
+      }
       .onChange(of: ready, initial: true) {
         if ready, savedViewport == nil {
           let stored = UserDefaults.standard.data(forKey: viewportKey)
@@ -300,7 +327,8 @@ struct BoardCanvasView: View {
   }
 
   private func fit(in size: CGSize) -> BoardViewport {
-    BoardViewport.center(items, viewport: size, maxZoom: BoardViewport.defaultZoom)
+    BoardViewport.center(items, viewport: size, insets: .init(top: BoardDrawingTools.additionalHeight),
+                         maxZoom: BoardViewport.defaultZoom)
   }
 
   private func save(_ viewport: BoardViewport) {
@@ -388,6 +416,17 @@ struct BoardCanvasView: View {
 
   private func input(_ event: BoardStageInput.Event, in size: CGSize) {
     let viewport = currentViewport(at: size)
+    if let result = drawing.handle(event, tool: tool, viewport: viewport, items: arranged) {
+      switch result {
+      case .draw(let points):
+        saveStroke(points)
+      case .erase(let ids) where !ids.isEmpty:
+        Task { await session.eraseStrokes(ids) }
+      default:
+        break
+      }
+      return
+    }
     switch event {
     case .began(let point):
       reclick?.cancel()
@@ -400,7 +439,7 @@ struct BoardCanvasView: View {
         point: point, viewport: viewport,
         item: BoardSelectionShape.hit(viewport.toWorld(point), items: arranged, zoom: viewport.k),
         handle: tool == .select ? selection?.handle(at: point, viewport: viewport) : nil)
-    case .moved(let point):
+    case .moved(let point, _):
       move(to: point, in: size)
     case .ended(let point):
       guard let press else { return }
@@ -493,6 +532,7 @@ struct BoardCanvasView: View {
   }
 
   private func clearPreview(restoreMarquee: Bool = false) {
+    drawing.cancelDrag()
     if restoreMarquee, let marqueeBase { session.select(marqueeBase) }
     press = nil
     drag = nil
@@ -543,7 +583,22 @@ struct BoardCanvasView: View {
         session.select([item.id])
       }
       lastTap = (item.id, press.point, now)
+    case .pen, .highlighter, .eraser:
+      break
     }
+  }
+
+  private func chooseDrawingTool(_ next: BoardCanvasTool) {
+    cancelTap()
+    context = nil
+    session.select([])
+    session.actionsOpen = false
+    tool = next
+  }
+
+  private func saveStroke(_ points: [CGPoint]) {
+    let item = drawingOptions.ink(for: tool).item(for: points)
+    Task { await session.addStroke(item) }
   }
 
   private func cancelTap() {
@@ -801,6 +856,9 @@ struct BoardCanvasView: View {
     }
     if item["content"]["type"].string == "image", !item["content"]["assetId"].string.isEmpty {
       Button("收藏到我的表情") { saveSticker(item) }
+    }
+    if tool == .eraser, BoardDrawingInteraction.canErase(item) {
+      Button("擦除笔迹") { Task { await session.eraseStrokes([item.id]) } }
     }
     Button("置于顶层") { perform(on: item) { await session.bringToFront() } }
     Button("置于底层") { perform(on: item) { await session.sendToBack() } }

@@ -7,7 +7,7 @@ import UIKit.UIGestureRecognizerSubclass
 struct BoardStageInput: UIViewRepresentable {
   enum Event {
     case began(CGPoint)
-    case moved(CGPoint)
+    case moved(CGPoint, coalesced: [CGPoint])
     case ended(CGPoint)
     case hold(CGPoint)
     case pinchBegan
@@ -18,6 +18,8 @@ struct BoardStageInput: UIViewRepresentable {
 
   var shouldStart: (CGPoint) -> Bool
   var onEvent: (Event) -> Void
+  var allowsHold = true
+  var collectsCoalescedMoves = false
 
   func makeUIView(context: Context) -> AnchorView {
     let view = AnchorView()
@@ -32,6 +34,8 @@ struct BoardStageInput: UIViewRepresentable {
   func updateUIView(_ view: AnchorView, context: Context) {
     view.recognizer.shouldStart = shouldStart
     view.recognizer.onEvent = onEvent
+    view.recognizer.allowsHold = allowsHold
+    view.recognizer.collectsCoalescedMoves = collectsCoalescedMoves
   }
 
   static func dismantleUIView(_ view: AnchorView, coordinator: ()) {
@@ -61,6 +65,8 @@ struct BoardStageInput: UIViewRepresentable {
     weak var anchor: UIView?
     var shouldStart: (CGPoint) -> Bool = { _ in false }
     var onEvent: (Event) -> Void = { _ in }
+    var allowsHold = true
+    var collectsCoalescedMoves = false
     private var points: [UITouch] = []
     private var start = CGPoint.zero
     private var pair: (midpoint: CGPoint, distance: CGFloat)?
@@ -77,13 +83,15 @@ struct BoardStageInput: UIViewRepresentable {
         }
         state = .began
         onEvent(.began(start))
-        let task = DispatchWorkItem { [weak self] in
-          guard let self, points.count == 1 else { return }
-          held = true
-          onEvent(.hold(start))
+        if allowsHold {
+          let task = DispatchWorkItem { [weak self] in
+            guard let self, points.count == 1 else { return }
+            held = true
+            onEvent(.hold(start))
+          }
+          hold = task
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.48, execute: task)
         }
-        hold = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.48, execute: task)
       }
       points.append(contentsOf: touches)
       if points.count >= 2, pair == nil {
@@ -103,7 +111,9 @@ struct BoardStageInput: UIViewRepresentable {
       } else {
         let point = touch.location(in: anchor)
         if hypot(point.x - start.x, point.y - start.y) >= 3 { hold?.cancel() }
-        onEvent(.moved(point))
+        let coalesced = collectsCoalescedMoves
+          ? event.coalescedTouches(for: touch)?.map { $0.location(in: anchor) } ?? [] : []
+        onEvent(.moved(point, coalesced: coalesced))
       }
     }
 

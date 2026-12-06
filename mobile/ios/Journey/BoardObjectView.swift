@@ -39,7 +39,7 @@ struct BoardObjectView: View {
       .rotationEffect(.degrees(BoardDisplay.itemRotation(item)))
       .scaleEffect(zoom)
       .blendMode(highlighter ? (colorScheme == .dark ? .screen : .multiply) : .normal)
-      .accessibilityElement(children: .contain)
+      .accessibilityElement(children: type == "stroke" ? .ignore : .contain)
       .accessibilityLabel(BoardEditContent.label(item))
       .accessibilityValue(locked ? "已锁定" : "")
       .accessibilityAddTraits(selected ? [.isSelected] : [])
