@@ -7,6 +7,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -227,6 +229,60 @@ fun JourneyApp(s: JourneyStore, initialInvite: String?) {
                     },
                     actions = {
                         if (s.user != null) {
+                            if (s.tripId != null) {
+                                val selfId = s.user?.s("id").orEmpty()
+                                val members = s.snapshot?.a("members")?.rows().orEmpty()
+                                val otherMembers = members.filter { it.s("userId") != selfId && it.s("userId").isNotBlank() }
+                                val designColors = boardDesignColors(s, LocalJourneyPalette.current.dark)
+                                if (otherMembers.isNotEmpty()) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy((-4).dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(end = 4.dp),
+                                    ) {
+                                        otherMembers.take(3).forEach { m ->
+                                            val peerUid = m.s("userId")
+                                            val peerName = m.s("displayName").ifBlank { "同伴" }
+                                            val colorIdx = s.boardPeers[peerUid]
+                                            val onBoard = s.page == "白板" && colorIdx != null
+                                            val ringColor = if (colorIdx != null) peerColor(designColors, colorIdx) else Color.Transparent
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .then(
+                                                            if (onBoard) {
+                                                                Modifier.border(2.dp, ringColor, CircleShape)
+                                                                    .padding(3.dp)
+                                                            } else {
+                                                                Modifier.padding(1.dp)
+                                                            }
+                                                        )
+                                                        .semantics(mergeDescendants = true) {
+                                                            testTag = "topbar-peer-avatar-$peerUid"
+                                                            contentDescription =
+                                                                if (onBoard) "$peerName 正在看这块白板" else peerName
+                                                        },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color =
+                                                        if (onBoard) ringColor.copy(alpha = 0.16f)
+                                                        else LocalJourneyPalette.current.selected,
+                                                ) {
+                                                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            peerName.take(1),
+                                                            color = if (onBoard) ringColor else LocalJourneyPalette.current.primary,
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             IconButton({ modal = "sync" }) {
                                 Icon(if (s.status == "已同步") Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
                                     s.status + "，保存与同步")

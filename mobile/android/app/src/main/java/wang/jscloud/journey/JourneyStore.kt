@@ -113,10 +113,54 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     var focusedFavoriteId by mutableStateOf<String?>(null)
     var selectedBoardId by mutableStateOf<String?>(null)
     var boardNotice by mutableStateOf<String?>(null)
+    var boardPeers by mutableStateOf<Map<String, Int>>(emptyMap())
     var staticMapAvailable by mutableStateOf(false)
         private set
     var pending by mutableStateOf<List<JSONObject>>(emptyList())
         private set
+
+    val isForeground: Boolean
+        get() = foreground
+
+    fun presenceDeviceId(): String = deviceId
+
+    private val cachedPresencesLock = Any()
+    private val cachedTripPresences = LinkedHashMap<String, Pair<JSONObject, Long>>()
+
+    init {
+        events.onPresence { eventTripId, payload ->
+            val currentTrip = tripId ?: return@onPresence
+            if (eventTripId != currentTrip) return@onPresence
+            val uid = payload.s("userId")
+            val did = payload.s("deviceId")
+            if (uid.isBlank() || did.isBlank()) return@onPresence
+            val key = "$uid:$did"
+            synchronized(cachedPresencesLock) {
+                if (payload.optBoolean("leave", false)) {
+                    cachedTripPresences.remove(key)
+                } else {
+                    cachedTripPresences[key] = payload.copyJson() to System.currentTimeMillis()
+                }
+            }
+        }
+    }
+
+    fun cachedPresencesForBoard(boardId: String): List<Pair<JSONObject, Long>> {
+        val cutoff = System.currentTimeMillis() - PRESENCE_TTL_MS
+        synchronized(cachedPresencesLock) {
+            cachedTripPresences.entries.removeIf { it.value.second < cutoff }
+            return cachedTripPresences.values
+                .filter { (payload, _) ->
+                    val b = payload.s("boardId")
+                    b.isBlank() || b == boardId
+                }
+        }
+    }
+
+    fun clearPresenceCache() {
+        boardPeers = emptyMap()
+        synchronized(cachedPresencesLock) { cachedTripPresences.clear() }
+    }
 
     private var account = JSONObject()
     private val boardViewports = mutableMapOf<String, BoardViewport>()
@@ -234,6 +278,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         pending = account.a("queue").rows()
         tripId = null
         snapshot = null
+        boardPeers = emptyMap()
         boardSync.resetActiveBoard()
         prefs.edit().putString("lastUser", user!!.s("id")).commit()
     }
@@ -325,6 +370,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
         pending = emptyList()
         tripId = null
         snapshot = null
+        boardPeers = emptyMap()
         boardSync.resetActiveBoard()
         lease = null
         api.csrf = ""
@@ -340,6 +386,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     }
 
     suspend fun openTrip(id: String) {
+        clearPresenceCache()
         tripId = id
         selectedDay = null
         val context = account.o("contexts").o(id)
@@ -368,6 +415,7 @@ class JourneyStore(application: Application) : AndroidViewModel(application) {
     }
 
     fun home() {
+        clearPresenceCache()
         launch {
             saveContext()
             boardSync.resetActiveBoard()
