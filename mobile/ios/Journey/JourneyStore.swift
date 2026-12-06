@@ -97,38 +97,53 @@ import SwiftUI
     session = urlSession ?? URLSession(configuration: c)
   }
   func api(_ path: String, method: String = "GET", body: JSON? = nil) async throws -> JSON {
+    let data = try await requestBytes(path, method: method,
+                                      body: body.map { try JSONEncoder().encode($0) },
+                                      contentType: "application/json", accept: "application/json",
+                                      networkMessage: "无法连接服务器，修改已保存在本机")
+    guard let json = try? JSONDecoder().decode(JSON.self, from: data) else {
+      throw APIError(message: "未能确认服务器回复，请重试", code: "RECEIPT_UNKNOWN")
+    }
+    return json
+  }
+
+  func raw(_ path: String, method: String = "GET", body: Data? = nil, contentType: String? = nil) async throws -> Data {
+    try await requestBytes(path, method: method, body: body, contentType: contentType, accept: "*/*",
+                           networkMessage: "无法连接服务器，请稍后重试")
+  }
+
+  private func requestBytes(_ path: String, method: String, body: Data?, contentType: String?, accept: String, networkMessage: String) async throws -> Data {
     let captured = epoch
     guard
       let url = URL(string: baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path)
     else { throw APIError(message: "服务器地址无效") }
     var r = URLRequest(url: url)
     r.httpMethod = method
-    r.setValue("application/json", forHTTPHeaderField: "Accept")
+    r.setValue(accept, forHTTPHeaderField: "Accept")
     if method != "GET" {
       r.setValue(origin, forHTTPHeaderField: "Origin")
       r.setValue(csrf, forHTTPHeaderField: "X-CSRF-Token")
-      r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      if let contentType { r.setValue(contentType, forHTTPHeaderField: "Content-Type") }
     }
-    if let body { r.httpBody = try JSONEncoder().encode(body) }
+    r.httpBody = body
     let data: Data
     let response: URLResponse
     do { (data, response) = try await session.data(for: r) } catch {
-      throw APIError(message: "无法连接服务器，修改已保存在本机", code: "NETWORK")
+      throw APIError(message: networkMessage, code: "NETWORK")
     }
     guard captured == epoch else { throw APIError(message: "账号已切换", code: "SESSION_CHANGED") }
     guard let response = response as? HTTPURLResponse else {
       throw APIError(message: "未能确认服务器回复", code: "RECEIPT_UNKNOWN")
     }
-    let json = try? JSONDecoder().decode(JSON.self, from: data)
     guard (200..<300).contains(response.statusCode) else {
+      let json = try? JSONDecoder().decode(JSON.self, from: data)
       if response.statusCode == 401 { sessionExpired = true }
       throw APIError(
         message: json?["error"]["message"].string ?? "请求失败（\(response.statusCode)）",
         code: json?["error"]["code"].string ?? "HTTP", status: response.statusCode)
     }
-    guard let json else { throw APIError(message: "未能确认服务器回复，请重试", code: "RECEIPT_UNKNOWN") }
     saveCookies()
-    return json
+    return data
   }
   func start() async {
     restoreCookies()

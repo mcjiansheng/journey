@@ -19,7 +19,7 @@ struct BoardSelectionShape {
       let sides: [String] = switch type {
       case "widget": BoardWidgetRules.edgeHandles(item).map { "side-" + $0 }
       case "text": ["side-w", "side-e"]
-      case "note", "todo", "section": ["side-n", "side-e", "side-s", "side-w"]
+      case "note", "todo", "section", "gallery": ["side-n", "side-e", "side-s", "side-w"]
       default: []
       }
       anchors = corners + sides + (type == "section" ? [] : ["rotate"])
@@ -185,6 +185,10 @@ struct BoardObjectTransform {
           let draft = BoardWidgetResize.drag(item, frame: frame, point: point, edge: edge, previous: previousWidgetSizes[id])
           return BoardTransformPreview(frames: [id: draft.frame], widgetSizes: [id: draft.size])
         }
+        if item["content"]["type"].string == "gallery" {
+          let draft = BoardGalleryResize.drag(item, frame: frame, point: point, side: edge)
+          return BoardTransformPreview(frames: [id: draft.frame], galleryRatios: [id: draft.ratio])
+        }
         var next = BoardEditGeometry.sideResize(item, frame: frame, point: point, side: edge)
         if item["content"]["type"].string == "text" {
           var reflow = item
@@ -203,7 +207,7 @@ struct BoardObjectTransform {
   }
 
   static func patch(_ item: JSON, frame: BoardEditFrame, rotation: Bool, fixedTextWidth: Bool,
-                    widgetSize: String? = nil) -> JSON {
+                    widgetSize: String? = nil, galleryRatio: String? = nil) -> JSON {
     let original = BoardEditFrame(item["frame"])
     var patch: JSON = .object(["frame": frame.json])
     if item["content"]["type"].string == "stroke", frame.w != original.w || frame.h != original.h {
@@ -213,6 +217,7 @@ struct BoardObjectTransform {
     }
     var style = item["style"]
     if let widgetSize { style["size"] = .string(widgetSize) }
+    if let galleryRatio { style["ratio"] = .string(galleryRatio) }
     if fixedTextWidth, item["content"]["type"].string == "text" {
       style["autoWidth"] = .bool(false)
     }
@@ -227,6 +232,7 @@ struct BoardObjectTransform {
 struct BoardTransformPreview {
   var frames: [String: BoardEditFrame] = [:]
   var widgetSizes: [String: String] = [:]
+  var galleryRatios: [String: String] = [:]
   var guides: [BoardEditGeometry.Guide] = []
   var angle: CGFloat?
 }

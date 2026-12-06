@@ -99,6 +99,9 @@ struct BoardSelectionOverlay: View {
       switch item["content"]["type"].string {
       case "text":
         return "\(Int(BoardEditGeometry.round(frame.scale * 100)))%"
+      case "gallery":
+        let ratio = preview.galleryRatios[item.id] ?? item["style"]["ratio"].string
+        return "\(ratio) · \(Int(BoardEditGeometry.round(frame.w))) × \(Int(BoardEditGeometry.round(frame.h)))"
       case "widget":
         var resized = item
         resized["frame"] = frame.json

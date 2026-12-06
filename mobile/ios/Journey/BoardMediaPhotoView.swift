@@ -73,14 +73,13 @@ struct BoardMediaPhotoView: View {
       }
     }
     .overlay {
-      if showsGIFControls && reduceMotion && model.displayedPlayback == .still {
+      if showsGIFControls && reduceMotion && canPlayGIF && model.displayedPlayback == .still {
         Button(action: playGIF) {
           Image(systemName: "play.fill").font(.system(size: 16))
             .foregroundStyle(.white).frame(width: 36, height: 36)
             .background(.black.opacity(0.6), in: Circle())
         }
         .buttonStyle(.plain)
-        .disabled(!canPlayGIF)
         .accessibilityLabel("播放动图")
         .accessibilityIdentifier("board.gif.play." + BoardMediaRequest.assetKey(content))
           .boardInputExcluded()
@@ -90,6 +89,8 @@ struct BoardMediaPhotoView: View {
       await model.load(request, accountID: accountID)
       if playback == .once && !Task.isCancelled { finishGIF() }
     }
+    .accessibilityElement(children: .contain)
     .accessibilityLabel(content["caption"].string.isEmpty ? "图片" : content["caption"].string)
+    .accessibilityIdentifier(model.image == nil ? "" : "board.asset.ready." + BoardMediaRequest.assetKey(content))
   }
 }

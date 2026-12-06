@@ -6,6 +6,8 @@ struct BoardStickerPicker: View {
   let baseURL: String
   let onChoose: (String, String, String) -> Void
   let onWidget: (BoardWidgetChoice) -> Void
+  let onSticker: (JSON) -> Void
+  let onGallery: () -> Void
 
   var body: some View {
     NavigationStack {
@@ -29,12 +31,20 @@ struct BoardStickerPicker: View {
             }
           }.padding(.vertical, 8)
         }
+        Button("图库", systemImage: "photo.on.rectangle.angled") { onGallery(); dismiss() }
+          .accessibilityIdentifier("board.add.gallery")
         Button("待办", systemImage: "checklist") { onChoose("todo", "gray", ""); dismiss() }
           .accessibilityIdentifier("board.add.todo")
         Button("分区", systemImage: "rectangle.dashed") { onChoose("section", "blue", ""); dismiss() }
           .accessibilityIdentifier("board.add.section")
         NavigationLink {
-          BoardEmojiPicker { char in onChoose("emoji", "", char); dismiss() }
+          BoardEmojiPicker(onChoose: { char in
+            onChoose("emoji", "", char)
+            dismiss()
+          }, onSticker: { sticker in
+            onSticker(sticker)
+            dismiss()
+          })
         } label: { Label("表情", systemImage: "face.smiling") }
           .accessibilityIdentifier("board.add.emoji")
       }

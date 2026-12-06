@@ -9,7 +9,7 @@ enum BoardEditContent {
   }
 
   static func canEdit(_ item: JSON) -> Bool {
-    ["note", "text", "todo", "section"].contains(item["content"]["type"].string) && !isLocked(item)
+    ["note", "text", "todo", "section", "gallery"].contains(item["content"]["type"].string) && !isLocked(item)
   }
 
   /// The server's string limits count UTF-16 code units, as JavaScript does.
