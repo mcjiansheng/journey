@@ -26,7 +26,8 @@ import SwiftUI
   private var lease: TimeLease?
   private var flushing = false
   private var epoch = UUID()
-  private let deviceID: String
+  /// This installation's id: the operation clock's `deviceId` and the board presence key.
+  let deviceID: String
   private let session: URLSession
   private let storageDirectory: URL?
   private var pollTask: Task<Void, Never>?
@@ -36,6 +37,8 @@ import SwiftUI
   private var storageFailure: String?
   /// The open board's items (BoardStore.swift); boards themselves are in the snapshot.
   lazy var boards = BoardStore(journey: self)
+  /// 白板在线提示 (BoardPresence.swift): this device on the open board, and the peers.
+  lazy var presence = BoardPresence(journey: self)
   var snapshot: JSON {
     guard let id = selectedTrip, let snap = cache.snapshots[id] else { return .null }
     return SnapshotProjection.apply(
@@ -112,7 +115,17 @@ import SwiftUI
                            networkMessage: "无法连接服务器，请稍后重试")
   }
 
-  private func requestBytes(_ path: String, method: String, body: Data?, contentType: String?, accept: String, networkMessage: String) async throws -> Data {
+  /// `POST /api/trips/:id/boards/:boardId/presence`, answered by an empty 204. Sent up to
+  /// 12 times a second while dragging, so the cookies are not written to the keychain
+  /// again each time; the next ordinary request saves them.
+  func postPresence(trip: String, board: String, body: Data) async throws {
+    _ = try await requestBytes(
+      "/api/trips/\(trip)/boards/\(board)/presence", method: "POST", body: body,
+      contentType: "application/json", accept: "*/*", networkMessage: "无法连接服务器，请稍后重试",
+      savesCookies: false)
+  }
+
+  private func requestBytes(_ path: String, method: String, body: Data?, contentType: String?, accept: String, networkMessage: String, savesCookies: Bool = true) async throws -> Data {
     let captured = epoch
     guard
       let url = URL(string: baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path)
@@ -142,7 +155,7 @@ import SwiftUI
         message: json?["error"]["message"].string ?? "请求失败（\(response.statusCode)）",
         code: json?["error"]["code"].string ?? "HTTP", status: response.statusCode)
     }
-    saveCookies()
+    if savesCookies { saveCookies() }
     return data
   }
   func start() async {

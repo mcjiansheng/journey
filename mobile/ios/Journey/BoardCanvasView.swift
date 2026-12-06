@@ -13,6 +13,8 @@ struct BoardCanvasView: View {
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   @AppStorage("journey.boardSnap") private var snapping = true
   @ObservedObject var session: BoardEditSession
+  /// 白板在线提示 (B8): what this device reports and what the other members do.
+  @ObservedObject var presence: BoardPresence
   @State private var tool: BoardCanvasTool = .select
   @State private var drawingOptions = BoardDrawingOptions()
   @State private var drawing = BoardDrawingInteraction()
@@ -92,14 +94,19 @@ struct BoardCanvasView: View {
       let playing = scenePhase == .active
         ? BoardGIFPlayback.selectedIDs(eligible, manual: reduceMotion ? manualGIFs : nil) : []
       let eligibleIDs = Set(eligible)
-      let selection = BoardSelectionShape(items: session.selectedItems, resizing: preview.frames, widgetSizes: preview.widgetSizes)
+      let remote = presence.remoteLive
+      let peers = presence.selections
+      // This device's gesture wins over a peer's live frame (Board.jsx `frameOf`).
+      let selection = BoardSelectionShape(items: session.selectedItems,
+                                          resizing: remote.merging(preview.frames) { $1 },
+                                          widgetSizes: preview.widgetSizes)
 
       ZStack(alignment: .topLeading) {
         ZStack(alignment: .topLeading) {
           Rectangle().fill(palette.background)
           BoardPatternView(viewport: display)
           ForEach(arranged) { original in
-            let item = rendered(original)
+            let item = rendered(original, remote: remote)
             let frame = BoardViewport.frame(item)
             let bounds = BoardSelectionShape.displayFrame(item)
             if !drawing.erased.contains(item.id),
@@ -115,13 +122,26 @@ struct BoardCanvasView: View {
                 finishGIF: { _ = manualGIFs.remove(item.id) },
                 selected: session.selectedIDs.contains(item.id),
                 toggleTodo: { row in Task { await session.toggleTodo(original, rowID: row) } },
-                toggleNote: { index in Task { await session.toggleNoteChecklist(original, index: index) } })
+                toggleNote: { index in Task { await session.toggleNoteChecklist(original, index: index) } },
+                peer: peers[item.id])
                 .accessibilityAction { choose(original) }
                 .accessibilityActions { objectActions(original) }
                 .modifier(BoardStrokeEraserAccessibility(
                   enabled: voiceOver && tool == .eraser && BoardDrawingInteraction.canErase(original),
                   item: original, erase: { Task { await session.eraseStrokes([original.id]) } }))
+                .modifier(BoardVoiceOverTap(enabled: voiceOver) { activate(original) })
                 .allowsHitTesting(!tool.isDrawing || voiceOver)
+                .overlay {
+                  // After the item's accessibility element, so its frame stays the item's own
+                  // (the name sits above the item), and outside the highlighter's blend, as the
+                  // web's `.box.peer` beside the stroke.
+                  if let peer = peers[item.id] {
+                    BoardPeerBox(selection: peer, zoom: display.k)
+                      .frame(width: frame.width, height: frame.height)
+                      .rotationEffect(.degrees(BoardDisplay.itemRotation(item)))
+                      .scaleEffect(display.k)
+                  }
+                }
                 .position(display.toScreen(CGPoint(x: frame.midX, y: frame.midY)))
             }
           }
@@ -282,6 +302,9 @@ struct BoardCanvasView: View {
           Button("好") { session.error = nil }
       } message: { Text(session.error ?? "") }
       .onDisappear { cancelTap(); session.clear() }
+      .onChange(of: presenceSelection) { _, value in
+        if let value { presence.select(value.ids, editing: value.editing) }
+      }
       .onChange(of: eligibleIDs) { _, ids in manualGIFs.formIntersection(ids) }
       .onChange(of: scenePhase) { _, phase in if phase != .active { manualGIFs.removeAll() } }
       .onChange(of: reduceMotion) { manualGIFs.removeAll() }
@@ -449,8 +472,10 @@ struct BoardCanvasView: View {
       move(to: point, in: size)
       if let drag {
         let anchor = drag.anchor
+        // The frames are committed first, then the peers are told the gesture ended.
         commit(preview.frames, rotation: anchor == "rotate", fixedTextWidth: anchor?.hasPrefix("side-") == true,
-               widgetSizes: preview.widgetSizes, galleryRatios: preview.galleryRatios)
+               widgetSizes: preview.widgetSizes, galleryRatios: preview.galleryRatios,
+               then: presence.endMove)
       } else if marquee != nil {
         tool = .select
       } else if let movingViewport {
@@ -458,7 +483,7 @@ struct BoardCanvasView: View {
       } else if press.handle == nil {
         tap(press, in: size)
       }
-      clearPreview()
+      clearPreview(endsLive: false)
     case .hold(let point):
       guard let press else { return }
       cancelTap()
@@ -529,14 +554,18 @@ struct BoardCanvasView: View {
 
     if let drag {
       preview = drag.preview(at: world, zoom: press.viewport.k, snapping: snapping, previousWidgetSizes: preview.widgetSizes)
+      presence.move(preview.frames)
     } else if movingViewport != nil {
       movingViewport = press.viewport.translated(by: offset)
     }
   }
 
-  private func clearPreview(restoreMarquee: Bool = false) {
+  /// Ends the gesture on screen. A drag that is not committed here (cancelled, or a pinch
+  /// took over) tells the peers at once; `.ended` sends `live: null` after its commit.
+  private func clearPreview(restoreMarquee: Bool = false, endsLive: Bool = true) {
     drawing.cancelDrag()
     if restoreMarquee, let marqueeBase { session.select(marqueeBase) }
+    if endsLive, drag != nil { presence.endMove() }
     press = nil
     drag = nil
     preview = BoardTransformPreview()
@@ -615,8 +644,22 @@ struct BoardCanvasView: View {
     else { session.select([item.id]) }
   }
 
-  private func rendered(_ item: JSON) -> JSON {
-    guard let frame = preview.frames[item.id] else { return item }
+  /// VoiceOver's double tap on an item, as its element announces it: erase a stroke while the
+  /// eraser is on, otherwise choose the item.
+  private func activate(_ item: JSON) {
+    if tool == .eraser && BoardDrawingInteraction.canErase(item) {
+      Task { await session.eraseStrokes([item.id]) }
+    } else {
+      choose(item)
+    }
+  }
+
+  /// The item as shown: this device's gesture first, then a peer's live frame (B8), else as
+  /// stored (Board.jsx `frameOf`).
+  private func rendered(_ item: JSON, remote: [String: BoardEditFrame]) -> JSON {
+    guard let frame = preview.frames[item.id] else {
+      return remote[item.id].map { BoardPresence.displayed(item, frame: $0) } ?? item
+    }
     let patch = BoardObjectTransform.patch(item, frame: frame, rotation: drag?.anchor == "rotate",
                                            fixedTextWidth: drag?.anchor?.hasPrefix("side-") == true,
                                            widgetSize: preview.widgetSizes[item.id], galleryRatio: preview.galleryRatios[item.id])
@@ -625,8 +668,24 @@ struct BoardCanvasView: View {
     return next
   }
 
+  /// What the peers are told is selected and edited. Nothing while a marquee is drawn:
+  /// its result goes out once it ends, as Board.jsx sends the marquee's hits.
+  private var presenceSelection: PresenceSelection? {
+    guard marquee == nil else { return nil }
+    let selected = session.selectedIDs
+    return PresenceSelection(ids: arranged.map(\.id).filter(selected.contains), editing: session.editingItem?.id)
+  }
+
+  private struct PresenceSelection: Equatable {
+    let ids: [String]
+    let editing: String?
+  }
+
+  /// Saves the frames; `then` runs once the operations are queued (or at once when nothing
+  /// changed).
   private func commit(_ frames: [String: BoardEditFrame], rotation: Bool = false, fixedTextWidth: Bool = false,
-                      widgetSizes: [String: String] = [:], galleryRatios: [String: String] = [:]) {
+                      widgetSizes: [String: String] = [:], galleryRatios: [String: String] = [:],
+                      then: (() -> Void)? = nil) {
     let changes = arranged.compactMap { item -> (String, JSON)? in
       guard let frame = frames[item.id], !BoardEditContent.isLocked(item) else { return nil }
       let patch = BoardObjectTransform.patch(item, frame: frame, rotation: rotation, fixedTextWidth: fixedTextWidth,
@@ -634,7 +693,14 @@ struct BoardCanvasView: View {
       guard patch.dictionary.contains(where: { item[$0.key] != $0.value }) else { return nil }
       return (item.id, patch)
     }
-    if !changes.isEmpty { Task { await session.applyPatches(changes) } }
+    guard !changes.isEmpty else {
+      then?()
+      return
+    }
+    Task {
+      await session.applyPatches(changes)
+      then?()
+    }
   }
 
   private func align(_ mode: String) {
@@ -887,5 +953,21 @@ struct BoardCanvasView: View {
     var frame = BoardSelectionShape.displayFrame(item)
     frame.rotation = BoardEditGeometry.normalizeAngle(frame.rotation + degrees)
     commit([item.id: frame], rotation: true)
+  }
+}
+
+/// When VoiceOver activates an item and the item's accessibility action is not taken, VoiceOver
+/// taps the item's centre instead (seen on the iOS 27.0 simulator, B6 and B8). The stage ignores
+/// touches while VoiceOver runs (`canHandleInput`), so the item takes that tap itself.
+private struct BoardVoiceOverTap: ViewModifier {
+  let enabled: Bool
+  let action: () -> Void
+
+  @ViewBuilder func body(content: Content) -> some View {
+    if enabled {
+      content.onTapGesture(perform: action)
+    } else {
+      content
+    }
   }
 }

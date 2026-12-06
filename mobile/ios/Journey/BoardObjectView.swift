@@ -20,6 +20,9 @@ struct BoardObjectView: View {
   let selected: Bool
   let toggleTodo: (String) -> Void
   let toggleNote: (Int) -> Void
+  /// Another member selecting or editing this item (B8), read by VoiceOver; the canvas draws
+  /// their box (BoardPeerBox). Never set for the exported image.
+  var peer: BoardPresence.Selection? = nil
 
   var body: some View {
     let type = item["content"]["type"].string
@@ -39,11 +42,31 @@ struct BoardObjectView: View {
       .rotationEffect(.degrees(BoardDisplay.itemRotation(item)))
       .scaleEffect(zoom)
       .blendMode(highlighter ? (colorScheme == .dark ? .screen : .multiply) : .normal)
-      .accessibilityElement(children: type == "stroke" ? .ignore : .contain)
+      .accessibilityElement(children: Self.readsAsOneElement(item) ? .ignore : .contain)
       .accessibilityLabel(BoardEditContent.label(item))
-      .accessibilityValue(locked ? "已锁定" : "")
+      .accessibilityValue(Self.accessibilityValue(locked: locked, peer: peer))
       .accessibilityAddTraits(selected ? [.isSelected] : [])
       .accessibilityIdentifier("board.item." + item.id)
+  }
+
+  /// A stroke, or a note with no checklist item to tick, is one VoiceOver element: its name,
+  /// 「已锁定」, who else has it and the board's actions. A note draws its text as hidden glyphs
+  /// (B4), so as a container it held nothing VoiceOver could reach. A note's checklist items and a
+  /// todo's rows stay elements of their own; a note shows them only while unlocked.
+  static func readsAsOneElement(_ item: JSON) -> Bool {
+    switch item["content"]["type"].string {
+    case "stroke": return true
+    case "note":
+      return BoardEditContent.isLocked(item)
+        || !BoardNoteDocument(html: BoardNoteTypography.source(item["content"])).paragraphs.contains { $0.list == .check }
+    default: return false
+    }
+  }
+
+  /// 「已锁定」 and who else has the item: 「林小满 已选中」 or 「林小满 正在编辑」.
+  static func accessibilityValue(locked: Bool, peer: BoardPresence.Selection?) -> String {
+    [locked ? "已锁定" : nil, peer.map { "\($0.name) \($0.editing ? "正在编辑" : "已选中")" }]
+      .compactMap { $0 }.joined(separator: "，")
   }
 
   @ViewBuilder private func content(type: String, highlighter: Bool) -> some View {

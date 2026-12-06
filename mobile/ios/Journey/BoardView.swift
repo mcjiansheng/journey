@@ -18,7 +18,8 @@ struct BoardView: View {
        let board = store.boardList.first(where: { $0.id == store.currentBoardID(selected: selectedBoardID) }) {
       let key = "journey.boardViewport/\(store.user.id)/\(trip)/\(board.id)"
       BoardScreen(
-        boards: store.boards, board: board, tripID: trip, accountID: store.user.id, baseURL: store.baseURL,
+        boards: store.boards, presence: store.presence, board: board, tripID: trip, accountID: store.user.id,
+        baseURL: store.baseURL,
         viewportKey: key, tabBarTop: tabBarTop, renameRequest: renameRequest,
         onSwitch: select, onCreate: create, onRenamePresented: { renameRequest = nil }, onOpen: onOpen)
         .id(key)
@@ -76,6 +77,7 @@ private struct BoardScreen: View {
   @Environment(\.journeyFlat) private var flat
   @Environment(\.colorScheme) private var colorScheme
   @ObservedObject var boards: BoardStore
+  @ObservedObject var presence: BoardPresence
   @StateObject private var edits: BoardEditSession
   @StateObject private var imageExport = BoardImageExportController()
   @State private var exportRequest: UUID?
@@ -91,11 +93,12 @@ private struct BoardScreen: View {
   let onRenamePresented: () -> Void
   let onOpen: (BoardWidgetDestination) -> Void
 
-  init(boards: BoardStore, board: JSON, tripID: String, accountID: String, baseURL: String,
-       viewportKey: String, tabBarTop: CGFloat?, renameRequest: String?, onSwitch: @escaping (String) -> Void,
-       onCreate: @escaping () async throws -> Void, onRenamePresented: @escaping () -> Void,
-       onOpen: @escaping (BoardWidgetDestination) -> Void) {
+  init(boards: BoardStore, presence: BoardPresence, board: JSON, tripID: String, accountID: String,
+       baseURL: String, viewportKey: String, tabBarTop: CGFloat?, renameRequest: String?,
+       onSwitch: @escaping (String) -> Void, onCreate: @escaping () async throws -> Void,
+       onRenamePresented: @escaping () -> Void, onOpen: @escaping (BoardWidgetDestination) -> Void) {
     self.boards = boards
+    self.presence = presence
     self.board = board
     self.tripID = tripID
     self.accountID = accountID
@@ -114,12 +117,26 @@ private struct BoardScreen: View {
     let current = boards.tripID == tripID && boards.boardID == board.id
     let items = current ? boards.activeItems : []
     let ready = current && !boards.loading
+    let others = Array(journey.snapshot["members"].array.filter {
+      !$0["userId"].string.isEmpty && $0["userId"].string != accountID
+    }.prefix(3))
     BoardCanvasView(
-      session: edits, items: items, arranged: BoardDisplay.arrangedItems(items), ready: ready,
+      session: edits, presence: presence, items: items, arranged: BoardDisplay.arrangedItems(items), ready: ready,
       tripID: tripID, accountID: accountID, baseURL: baseURL, viewportKey: viewportKey,
       tabBarTop: tabBarTop, exportRequest: exportRequest, onExport: export, onOpen: onOpen)
       .environment(\.boardImageExportCapture, imageExport.capture)
+      .onAppear {
+        presence.attach(trip: tripID, board: board.id)
+        if ready { presence.beat() }
+      }
+      .onDisappear { presence.detach(trip: tripID, board: board.id) }
+      .onChange(of: ready) { if ready { presence.beat() } }
       .toolbar {
+        if !others.isEmpty {
+          ToolbarItem(placement: .topBarLeading) {
+            BoardPeerAvatars(members: others, onBoard: presence.boardPeers)
+          }.journeyOwnGlass()
+        }
         ToolbarItem(placement: .principal) {
           BoardManagementMenu(
             session: edits, board: board, currentCount: items.count, ready: ready,

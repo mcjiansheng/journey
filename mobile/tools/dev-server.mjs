@@ -19,7 +19,25 @@ const app = createApp({
 const receiptLog = process.env.JOURNEY_ACCEPTANCE_RECEIPTS
   ? resolve(process.env.JOURNEY_ACCEPTANCE_RECEIPTS) : undefined;
 if (receiptLog) await mkdir(resolve(receiptLog, '..'), { recursive: true });
+const presenceLog = process.env.JOURNEY_ACCEPTANCE_PRESENCE
+  ? resolve(process.env.JOURNEY_ACCEPTANCE_PRESENCE) : undefined;
+if (presenceLog) await mkdir(resolve(presenceLog, '..'), { recursive: true });
 const server = app.listen(port, host);
+// Presence posts are broadcast before the 204 is sent, so their completion is the B8 timing origin.
+if (presenceLog) {
+  server.on('request', (request, response) => {
+    if (request.method !== 'POST' || !/\/api\/trips\/[^/]+\/boards\/[^/]+\/presence(?:\?|$)/.test(request.url || '')) return;
+    response.once('finish', () => {
+      appendFileSync(presenceLog, JSON.stringify({
+        responseFinishedAt: Date.now(),
+        status: response.statusCode,
+        path: request.url,
+        userId: request.user?.id,
+        body: request.body,
+      }) + '\n');
+    });
+  });
+}
 // Acceptance runs use the actual operation response completion as their timing origin.
 // This records the local dev server only, without changing its API responses.
 if (receiptLog) {
