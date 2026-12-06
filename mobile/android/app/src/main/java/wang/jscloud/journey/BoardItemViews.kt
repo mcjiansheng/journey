@@ -141,6 +141,7 @@ fun BoardItemView(
     onGalleryIndexChange: (Int) -> Unit = {},
     onGalleryAddImages: () -> Unit = {},
     selected: Boolean = false,
+    peerSelection: PeerSelectionBadge? = null,
     marqueeActive: Boolean = false,
     exportMode: Boolean = false,
     onTodoToggle: ((JSONObject) -> Unit)? = null,
@@ -159,8 +160,14 @@ fun BoardItemView(
     val rotation = itemRotation(item).toFloat()
     val locked = itemLocked(item)
     val palette = LocalJourneyPalette.current
-    val a11yLabel = remember(item.toString(), selected, snapshot?.optLong("cursor")) {
-        boardItemAccessibilityLabel(item, selected, snapshot)
+    val a11yLabel = remember(item.toString(), selected, peerSelection, snapshot?.optLong("cursor")) {
+        val base = boardItemAccessibilityLabel(item, selected, snapshot)
+        if (peerSelection != null) {
+            val action = if (peerSelection.editing) "正在编辑" else "已选中"
+            "${peerSelection.name} $action，$base"
+        } else {
+            base
+        }
     }
 
     val sizeModifier =
@@ -290,6 +297,66 @@ fun BoardItemView(
                 )
             BoardItemRenderKind.UNKNOWN -> UnknownItemPlaceholderView(content, designColors, palette)
             BoardItemRenderKind.SKIP -> Unit
+        }
+        if (peerSelection != null && !exportMode) {
+            val pColor = peerColor(designColors, peerSelection.colorIndex)
+            val invScale = (1f / zoom.coerceAtLeast(0.2f)).coerceIn(0.35f, 4f)
+            Canvas(
+                modifier =
+                    Modifier.matchParentSize().semantics {
+                        testTag = "board-peer-ring-$id"
+                        stateDescription = if (peerSelection.editing) "正在编辑" else "已选中"
+                        contentDescription =
+                            "${peerSelection.name} ${if (peerSelection.editing) "正在编辑" else "已选中"}"
+                    },
+            ) {
+                val strokePx = 2.dp.toPx() * invScale
+                val dashPx = 6.dp.toPx() * invScale
+                val effect =
+                    if (peerSelection.editing) PathEffect.dashPathEffect(floatArrayOf(dashPx, dashPx), 0f)
+                    else null
+                drawRect(
+                    color = pColor,
+                    style = Stroke(width = strokePx, pathEffect = effect),
+                )
+            }
+            Box(
+                modifier =
+                    Modifier.align(Alignment.TopStart)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                            val gapPx = (3.dp.roundToPx())
+                            layout(0, 0) {
+                                placeable.place(0, -(placeable.height * invScale).roundToInt() - gapPx)
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = invScale
+                            scaleY = invScale
+                            transformOrigin = TransformOrigin(0f, 1f)
+                        }
+                        .background(
+                            color = pColor,
+                            shape = RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomEnd = 6.dp, bottomStart = 0.dp),
+                        )
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .then(
+                            if (peerSelection.editing) {
+                                Modifier.semantics { testTag = "board-peer-editing-$id" }
+                            } else {
+                                Modifier
+                            }
+                        ),
+            ) {
+                Text(
+                    text = peerSelection.name,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    lineHeight = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

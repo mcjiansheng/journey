@@ -250,6 +250,21 @@ fun BoardScreen(store: JourneyStore) {
     val history = remember(tripId, boardId) { BoardHistoryStack() }
     var historyVersion by remember(tripId, boardId) { mutableIntStateOf(0) }
 
+    val presenceController =
+        remember(store, scope) {
+            BoardPresenceController(
+                api = store.api,
+                events = store.events,
+                deviceIdProvider = { store.presenceDeviceId() },
+                isForeground = { store.isForeground },
+                isLoading = { store.boardSync.loading },
+                scope = scope,
+            )
+        }
+    val peerPresences = presenceController.peerPresences
+    val remoteLive = presenceController.remoteLive
+    val peerSelections = presenceController.peerSelections
+
     val latestView by rememberUpdatedState(view)
     val latestInitializedView by rememberUpdatedState(initializedView)
     val latestTripId by rememberUpdatedState(tripId)
@@ -266,7 +281,11 @@ fun BoardScreen(store: JourneyStore) {
     }
 
     DisposableEffect(tripId, boardId) {
+        presenceController.attach(tripId, boardId, store.cachedPresencesForBoard(boardId))
+        store.boardPeers = presenceController.boardPeers
         onDispose {
+            presenceController.detach(sendLeave = true)
+            store.boardPeers = emptyMap()
             menuJob?.cancel()
             history.clear()
             historyVersion += 1
@@ -274,6 +293,16 @@ fun BoardScreen(store: JourneyStore) {
                 store.saveBoardViewport(latestBoardId, latestView, targetTripId = latestTripId)
             }
             store.boardSync.resetActiveBoard()
+        }
+    }
+
+    LaunchedEffect(peerPresences) {
+        store.boardPeers = presenceController.boardPeers
+    }
+
+    LaunchedEffect(tripId, boardId, store.boardSync.loading) {
+        if (!store.boardSync.loading) {
+            presenceController.sendPresence(PresenceUpdate(), immediate = true)
         }
     }
 
@@ -1133,9 +1162,27 @@ fun BoardScreen(store: JourneyStore) {
     }
 
     val sortedRenderItems = remember(store.boardSync.items) { renderableBoardItems(store.boardSync.items) }
+    var lastCommittedFrames by remember(tripId, boardId) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(sortedRenderItems) {
+        val nextMap = HashMap<String, String>(sortedRenderItems.size)
+        val changedIds = mutableListOf<String>()
+        for (it in sortedRenderItems) {
+            val id = it.s("id")
+            val fStr = itemFrameObj(it)?.toString().orEmpty()
+            nextMap[id] = fStr
+            val prevStr = lastCommittedFrames[id]
+            if (prevStr != null && prevStr != fStr) {
+                changedIds.add(id)
+            }
+        }
+        lastCommittedFrames = nextMap
+        if (changedIds.isNotEmpty()) {
+            presenceController.clearRemoteLiveForCommittedFrames(changedIds)
+        }
+    }
     val displayItems =
-        remember(sortedRenderItems, liveFrames, liveSizes, handleGesture) {
-            if (liveFrames.isEmpty() && liveSizes.isEmpty()) {
+        remember(sortedRenderItems, liveFrames, remoteLive, liveSizes, handleGesture) {
+            if (liveFrames.isEmpty() && remoteLive.isEmpty() && liveSizes.isEmpty()) {
                 sortedRenderItems
             } else {
                 val sideResizingTextId =
@@ -1144,7 +1191,7 @@ fun BoardScreen(store: JourneyStore) {
                     }
                 sortedRenderItems.map { it ->
                     val id = it.s("id")
-                    val lf = liveFrames[id]
+                    val lf = liveFrames[id] ?: remoteLive[id]
                     val ls = liveSizes[id]
                     if (lf == null && ls == null) return@map it
                     val oldFrame = itemBoardFrame(it)
@@ -1250,6 +1297,56 @@ fun BoardScreen(store: JourneyStore) {
     // Updated states for pointer gestures
     val latestVisibleItems by rememberUpdatedState(visibleItems)
     val latestSelectedIds by rememberUpdatedState(selectedIds)
+
+    var sentFirstPresence by remember(tripId, boardId) { mutableStateOf(false) }
+    LaunchedEffect(selectedIds, editingId) {
+        if (!sentFirstPresence && selectedIds.isEmpty() && editingId == null) {
+            sentFirstPresence = true
+            return@LaunchedEffect
+        }
+        sentFirstPresence = true
+        val activeSet = latestActiveItems.mapTo(HashSet()) { it.s("id") }
+        val validSelected = selectedIds.filter { it in activeSet }
+        val validEditing = editingId?.takeIf { it in activeSet }
+        val clearingAll = validSelected.isEmpty() && validEditing == null
+        presenceController.sendPresence(
+            PresenceUpdate(
+                selected = PresenceField.Set(validSelected),
+                editing = PresenceField.Set(validEditing),
+            ),
+            immediate = clearingAll,
+        )
+    }
+
+    LaunchedEffect(store.boardSync.cursor) {
+        if (selectedIds.isNotEmpty() || editingId != null) {
+            val activeSet = latestActiveItems.mapTo(HashSet()) { it.s("id") }
+            val validSelected = selectedIds.filter { it in activeSet }
+            val validEditing = editingId?.takeIf { it in activeSet }
+            if (validSelected.isNotEmpty() || validEditing != null) {
+                presenceController.sendPresence(
+                    PresenceUpdate(
+                        selected = PresenceField.Set(validSelected),
+                        editing = PresenceField.Set(validEditing),
+                    ),
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(liveFrames) {
+        if (liveFrames.isNotEmpty()) {
+            val activeSet = latestActiveItems.mapTo(HashSet()) { it.s("id") }
+            val validLive = liveFrames.filterKeys { it in activeSet }
+            val validSel = latestSelectedIds.filter { it in activeSet }
+            presenceController.sendPresence(
+                PresenceUpdate(
+                    selected = PresenceField.Set(validSel),
+                    live = PresenceField.Set(validLive),
+                ),
+            )
+        }
+    }
     val latestSnapOn by rememberUpdatedState(snapOn)
     val latestStageSize by rememberUpdatedState(stageSize)
     val latestTool by rememberUpdatedState(tool)
@@ -1440,6 +1537,13 @@ fun BoardScreen(store: JourneyStore) {
         liveAngleLabel = null
         liveGroupAngleLabel = null
         gestureActive = false
+        presenceController.sendPresence(
+            PresenceUpdate(
+                selected = PresenceField.Set(latestSelectedIds.filter { it in latestItemsById }),
+                live = PresenceField.Set(null),
+            ),
+            immediate = true,
+        )
     }
 
     fun cancelHandleGesture() {
@@ -1450,6 +1554,13 @@ fun BoardScreen(store: JourneyStore) {
         liveAngleLabel = null
         liveGroupAngleLabel = null
         gestureActive = false
+        presenceController.sendPresence(
+            PresenceUpdate(
+                selected = PresenceField.Set(latestSelectedIds.filter { it in latestItemsById }),
+                live = PresenceField.Set(null),
+            ),
+            immediate = true,
+        )
     }
 
     fun buildA11yActions(item: JSONObject): List<CustomAccessibilityAction> {
@@ -1925,6 +2036,13 @@ fun BoardScreen(store: JourneyStore) {
                                         liveFrames = emptyMap()
                                         liveGuides = emptyList()
                                         gestureActive = false
+                                        presenceController.sendPresence(
+                                            PresenceUpdate(
+                                                selected = PresenceField.Set(latestSelectedIds.filter { it in latestItemsById }),
+                                                live = PresenceField.Set(null),
+                                            ),
+                                            immediate = true,
+                                        )
                                     }
                                     initializedView = true
                                     val c = event.calculateCentroid(useCurrent = false)
@@ -1957,6 +2075,13 @@ fun BoardScreen(store: JourneyStore) {
                                         liveFrames = emptyMap()
                                         liveGuides = emptyList()
                                         gestureActive = false
+                                        presenceController.sendPresence(
+                                            PresenceUpdate(
+                                                selected = PresenceField.Set(latestSelectedIds.filter { it in latestItemsById }),
+                                                live = PresenceField.Set(null),
+                                            ),
+                                            immediate = true,
+                                        )
                                     } else if (dragMode == 0 && !multiTouch && !longPressed && !anyConsumed) {
                                         val nowMs = SystemClock.uptimeMillis()
                                         if (hitItem != null && hitId != null) {
@@ -2124,6 +2249,7 @@ fun BoardScreen(store: JourneyStore) {
                                             },
                                             onGalleryAddImages = { launchGalleryPicker(targetItemId = itemId) },
                                             selected = itemId in selectedIds,
+                                            peerSelection = peerSelections[itemId],
                                             marqueeActive = tool != BoardTool.SELECT,
                                             onTodoToggle = { nextContent ->
                                                 applyPatches(listOf(itemId to obj("content" to nextContent)))
