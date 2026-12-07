@@ -104,36 +104,34 @@ struct BoardMediaTests {
     let expected = try #require(second.dataProvider?.data) as Data
     func displayedPixels() -> Data? { model.image?.dataProvider?.data.map { $0 as Data } }
 
-    let initial = Task { await model.load(request(content, pixelEdge: 128, playback: .automatic)) { _ in data } }
-    defer { initial.cancel() }
-    let clock = ContinuousClock()
-    let deadline = clock.now + .seconds(3)
-    while displayedPixels() != expected && clock.now < deadline {
-      try await Task.sleep(for: .milliseconds(10))
-    }
+    // The test ends each frame's wait itself, as the single round above does: waiting on the
+    // real clock failed whenever a slow CI run stalled the tests for more than its 3 s.
+    // The first frame's 40 ms pass, then the request changes while the second frame waits out
+    // its 1 s, which cancels that wait.
+    var delays: [Duration] = []
+    await model.load(request(content, pixelEdge: 128, playback: .automatic), sleep: { delay in
+      delays.append(delay)
+      if delays.count == 2 { throw CancellationError() }
+    }) { _ in data }
+    #expect(delays == [.seconds(0.04), .seconds(1)])
     try #require(displayedPixels() == expected)
-    initial.cancel()
-    await initial.value
 
     let (updates, observations) = AsyncStream<Void>.makeStream()
     withObservationTracking {
       _ = model.image
     } onChange: {
       observations.yield()
-      observations.finish()
     }
-    let timeout = Task {
-      try await Task.sleep(for: .seconds(3))
-      observations.finish()
-    }
-    let resized = Task { await model.load(request(content, pixelEdge: 256, playback: .automatic)) { _ in data } }
-    defer {
-      timeout.cancel()
-      resized.cancel()
-    }
+    var resizedDelays: [Duration] = []
+    await model.load(request(content, pixelEdge: 256, playback: .automatic), sleep: { delay in
+      resizedDelays.append(delay)
+      throw CancellationError()
+    }) { _ in data }
+    observations.finish()
     var iterator = updates.makeAsyncIterator()
-    try #require(await iterator.next() != nil)
-    #expect(displayedPixels() == expected)
+    try #require(await iterator.next() != nil, "The resized request draws its own image")
+    #expect(displayedPixels() == expected, "It starts on the frame that was showing")
+    #expect(resizedDelays == [.seconds(1)], "and waits out that frame's delay")
   }
 
   private func request(_ content: JSON, pixelEdge: CGFloat, playback: BoardGIFPlayback = .still) -> BoardMediaRequest {
