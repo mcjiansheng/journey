@@ -8,7 +8,12 @@ import XCTest
 /// 白板在线提示 (B8): the rules of web main `3d5a2e4` (board-sync.js `sendPresence` and the
 /// presence listener, Board.jsx `remoteLive` / `peerSelections` / `onPeersChange`) on a
 /// controlled clock.
-@MainActor struct BoardPresenceTests {
+///
+/// Serialized: the tests all run on the main actor and gain nothing from running side by
+/// side. Started all at once in CI's parallel run, they were in the queue that other suites'
+/// real-time tests wait in, and BoardMediaTests' GIF playback ran out of its 3 s three times
+/// in a row (docs/实施记录/2026-12-06-原生B8-ios.md).
+@MainActor @Suite(.serialized) struct BoardPresenceTests {
   @Test func liveFramesWaitEightyMillisecondsAndOnlyTheLatestIsSent() async {
     let world = PresenceWorld()
     let presence = world.presence
