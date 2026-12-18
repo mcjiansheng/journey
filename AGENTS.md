@@ -23,7 +23,7 @@
 - `design/tokens.json`：跨端设计 Token 单一事实源（薄荷/海图蓝双色板、明暗模式、字号与圆角）。
 - `shared/destination-timezones.json`：Web 与原生客户端共享的目的地默认时区映射表。
 - `scripts/`：跨端生成与校验脚本（`generate-design-tokens.mjs`、`generate-destination-timezones.mjs`、`check-design-contrast.mjs`、`appearance-init.template.js`）。
-- `.github/workflows/`：CI/CD 工作流（`deploy.yml` 负责 Web 校验与发布，`mobile.yml` 负责 Android/iOS 构建与测试）。
+- `.github/workflows/`：CI/CD 工作流（`ci.yml` 在推送 `dev` 和向 `main` 提 PR 时跑 Web 检查，`deploy.yml` 负责 Web 校验与发布，`mobile.yml` 负责 Android/iOS 构建与测试）。
 
 ## Web 正式应用（`app/`）
 - `app/package.json`：Web 前后端脚本入口（`dev`、`build`、`start`、`test`、`test:e2e`、`check`）。
