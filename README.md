@@ -4,6 +4,8 @@
 
 访问：[journey.jscloud.wang](https://journey.jscloud.wang/)。
 
+[场景短片《同行 · 人形攻略机下岗记》与录屏、剪辑素材](docs/场景视频/README.md)
+
 正式应用位于 `app/`，使用 React、Express 与 SQLite，包含真实账号、协作行程、高德地图、费用、成员权限、离线保存与冲突合并。既有原型与 Sites 界面参考保留在本地，通过 `.gitignore` 排除。
 
 Android 和 iOS 原生客户端位于 [`mobile/`](mobile/README.md)，分别使用 Jetpack Compose / Material 3 和 SwiftUI，连接同一后端并共享账号与旅程。页面沿用行程、地图、费用、管理的布局，采用各系统原生导航、表单和分享控件。构建、联调与安装方式见[原生客户端说明](mobile/README.md)。
