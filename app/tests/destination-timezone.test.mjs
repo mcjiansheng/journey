@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {knownDestinationTimezone,timezoneFromAdcode,timezoneFromGeocodes,migrateTimezoneChoice,validTimezone,timezoneLabel} from '../src/destination-timezone.js';
+import {knownDestinationTimezone,knownTripTimezone,timezoneFromAdcode,timezoneFromGeocodes,migrateTimezoneChoice,validTimezone,timezoneLabel} from '../src/destination-timezone.js';
 
 test('common destinations resolve locally without a geocoding service',()=>{
  for(const place of ['北京',' 北京市 ','中国北京市','BEIJING','南京','乌鲁木齐','福建','泉州、漳州、厦门、莆田'])assert.equal(knownDestinationTimezone(place),'Asia/Shanghai',place);
  for(const [place,zone] of [['香港','Asia/Hong_Kong'],['澳门','Asia/Macau'],['台北','Asia/Taipei'],['东京','Asia/Tokyo'],['New York','America/New_York']])assert.equal(knownDestinationTimezone(place),zone);
 });
-test('unknown or mixed destinations retain the caller device default instead of guessing from a substring',()=>{
+test('an unknown destination or a list without one shared timezone is not guessed from a substring',()=>{
  for(const place of ['', '未命名目的地', '纽约北京路', '北京、纽约', '北京、', 'ABC'])assert.equal(knownDestinationTimezone(place),null,place);
 });
 
@@ -48,4 +48,9 @@ test('Beijing display name and offset are independent of daylight saving at the 
 test('manual selections must be actual IANA zones, not a device or destination sentinel',()=>{
  for(const zone of ['Asia/Shanghai','Asia/Taipei','Asia/Hong_Kong','Asia/Macau','America/Los_Angeles','UTC'])assert.equal(validTimezone(zone),true);
  for(const zone of ['',null,undefined,'device','destination','nanjing','Unknown/Zone'])assert.equal(validTimezone(zone),false);
+});
+
+test('a trip through several cities follows their shared timezone, otherwise the first stop',()=>{
+ for(const [list,zone] of [['南京、常州、上海','Asia/Shanghai'],['南京、昆山、上海','Asia/Shanghai'],['上海、东京','Asia/Shanghai'],['东京、上海','Asia/Tokyo'],['北京、','Asia/Shanghai'],['南京·常州','Asia/Shanghai']])assert.equal(knownTripTimezone(list),zone,list);
+ for(const unknown of ['','昆山、上海','还没定下的小镇'])assert.equal(knownTripTimezone(unknown),null,unknown);
 });

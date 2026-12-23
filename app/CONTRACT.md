@@ -14,6 +14,7 @@ JSON 请求/响应；错误 {error:{code,message,details?}}。Cookie HttpOnly �
 - POST /api/clock {deviceId} -> {leaseId,serverTime,expiresAt}，租约绑定用户。操作 clock={leaseId,elapsedMs,uncertaintyMs,uncertain?}；发生时刻=serverTime+elapsedMs，不用到达顺序。客户端以 performance.now 单调差计算，侦测墙钟突变；已排队时钟不可改写。离线刷新后的新编辑若无法建立时间依据，保留队列，联网后允许用户明确重新应用。不同租约竞争时间区间无法判断且无因果依据时返回 CLOCK_UNCERTAIN，原值不变。精确同刻用 operationId 稳定定序。服务端拒绝未来、超租期及不合法证据。
 - GET /api/trips -> {trips:[Trip],navigation:{lastTripId?,contexts?}}
 - POST /api/trips {id,name,teamMode:'admin'|'equal',timezone,currency,dayCount,startDate,destination} -> Snapshot。新建要求目的地 trim 后非空、合法非空 startDate、显式 dayCount（1–365，按含首尾日期的自然日计算），并显式选择团队模式。客户端根据真实目的地行政区划确定当地 IANA 时区并预填 timezone，用户可手动调整；未能解析时须手动选择；服务端核验提交时区。客户端将必填的起止日期转换为 startDate + dayCount，存储与 API 不新增 endDate。历史无日期旅程继续允许读取、编辑与既有改期操作。
+- destination 是一段共享文本，可以写多个城市，如「南京、常州、上海」。客户端按 `、` `,` `，` `;` `；` `/` `|` 拆分，去掉空项和重复，保持书写顺序，最多识别 12 个；`·` 不拆分（常用来写「云南·大理」这类上下级）。规则在 app/src/destinations.js。旅程仍只有一个 timezone：各城市时区一致时取该时区，不一致或有城市未收录时取第一站的时区。地点搜索、地理编码与公交查询每次只向高德传一个城市，不传整段文本。
 - GET /api/trips/:id -> Snapshot={trip:Trip,members:[Member],objects:[Object],cursor:number,epoch:number}。
 - GET /api/trips/:id/members -> {members:[Member]}，供成员与邀请界面独立刷新；Snapshot 中继续保留成员摘要，支持顶部头像、权限判断与离线展示。
 - Trip={id,name,ownerId,createdBy,teamMode,timezone,currency,destination,startDate:null|string,dayCount,state,generation,...}；Member={userId,displayName,isAdmin,canInvite,joinOrder}。

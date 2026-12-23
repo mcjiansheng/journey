@@ -24,7 +24,8 @@ import {
   placeDetail,
   reverseGeocode,
   estimateRoute,
-  geocode,
+  locateCity,
+  locatedCity,
 } from './amap';
 import {
   orderedActivities,
@@ -40,9 +41,14 @@ import {
   resolveMapCamera,
   cameraContext,
   currentCityFromAmap,
+  staysInCity,
+  cityBounds,
+  CITY_ZOOM,
 } from './map-camera.js';
+import { splitDestinations, eachCity } from './destinations.js';
 import MapRoutePicker from './components/MapRoutePicker.jsx';
 import SelectionTrack from './components/SelectionTrack.jsx';
+import MapCitySwitch from './components/MapCitySwitch.jsx';
 import { reducedMotion } from './usePageNavigation.js';
 import { createMapMarker } from './map-marker.js';
 import PlaceInformation from './components/PlaceInformation.jsx';
@@ -146,6 +152,12 @@ export default function MapView({
     completedSearch = useRef(null);
   const [destination, setDestination] = useState(trip.destination);
   if (active && destination !== trip.destination) setDestination(trip.destination);
+  // The city chosen on the map, or '' for all of them. It is also where places are searched.
+  const [chosenCity, setChosenCity] = useState(initial.city || '');
+  const cities = useMemo(() => splitDestinations(destination), [destination]);
+  const multiCity = cities.length > 1,
+    city = multiCity && cities.includes(chosenCity) ? chosenCity : '',
+    searchArea = city || trip.destination;
   activeRef.current = active;
   const canvas = useRef(null),
     mapRoot = useRef(null),
@@ -172,6 +184,9 @@ export default function MapView({
     snapshotRef = useRef(snapshot),
     selectRef = useRef(null),
     pickRef = useRef(null),
+    leaveCityRef = useRef(null),
+    cityApproach = useRef(0),
+    cityTimer = useRef(null),
     modeRef = useRef(mode);
   modeRef.current = mode;
   snapshotRef.current = snapshot;
@@ -233,6 +248,7 @@ export default function MapView({
     };
   }, [legendOpen]);
   const hasSheet = mode !== 'browse' || expanded;
+  const showCities = multiCity && !mapError && !['filter', 'manual'].includes(mode);
   const hideMobileNav = active && isMobile && (mode !== 'browse' || expanded || keyboardOpen);
   useEffect(() => {
     onMobileNavChange?.(hideMobileNav);
@@ -374,6 +390,7 @@ export default function MapView({
   };
   selectRef.current = (p, options) => choose(p, options);
   pickRef.current = (point) => pickAt(point);
+  leaveCityRef.current = leaveCity;
   useEffect(() => {
     const resize = () => {
       const v = window.visualViewport,
@@ -393,13 +410,14 @@ export default function MapView({
   }, [active, context.map?.dayId, context.map?.selectedActivityId]);
   useEffect(() => {
     if (active && !context.map?.selectedActivityId && !context.map?.dayId)
-      saveMap({ query, selected, routeDay, filter });
+      saveMap({ query, selected, routeDay, filter, ...(multiCity ? { city } : {}) });
   }, [
     active,
     query,
     selected,
     routeDay,
     filter,
+    city,
     context.map?.selectedActivityId,
     context.map?.dayId,
   ]);
@@ -503,7 +521,7 @@ export default function MapView({
       if (!current()) return;
       const camera = await resolveMapCamera(
         plan,
-        (destination, signal) => geocode(destination, '', { signal }),
+        (name, signal) => locateCity(name, { signal }),
         controller.signal,
         () => currentCityFromAmap(AMap),
       );
@@ -535,6 +553,8 @@ export default function MapView({
           (camera.source === 'activity' || camera.source === 'place')
         )
           shiftCamera(camera.place);
+        if (camera.bounds && !userMoved && entryIntent === cameraIntent.current)
+          fitBounds(camera.bounds, true);
         const consumedActivity =
           entryActivityId &&
           lastContext.current.selectedActivityId === entryActivityId &&
@@ -547,13 +567,16 @@ export default function MapView({
       instance.on('moveend', () => {
         persistCamera();
         setMapRender((n) => n + 1);
+        if (current()) leaveCityRef.current();
       });
       instance.on('zoomend', () => {
         persistCamera();
         setMapRender((n) => n + 1);
+        if (current()) leaveCityRef.current();
       });
       instance.on('dragstart', () => {
         userMoved = true;
+        cityApproach.current = 0;
         cameraIntent.current++;
         clearTimeout(cameraTimer.current);
         instance.stopMove?.();
@@ -600,6 +623,7 @@ export default function MapView({
       disposed = true;
       controller.abort();
       clearTimeout(cameraTimer.current);
+      clearTimeout(cityTimer.current);
       clearTimeout(pointClickTimer.current);
       searchSeq.current++;
       selectionSeq.current++;
@@ -835,28 +859,8 @@ export default function MapView({
     const fit = pendingFit.current;
     if (fit && fit.generation === cameraGeneration.current) {
       pendingFit.current = null;
-      if (fit.intent === cameraIntent.current && markers.current.length) {
-        const bounds = panel.current.getBoundingClientRect(),
-          topBounds = (topDock.current || panel.current).getBoundingClientRect(),
-          mobile = window.matchMedia(MOBILE_MAP_QUERY).matches;
-        const bottom = document.querySelector('.bottom-nav')?.getBoundingClientRect();
-        const peek = peekBar.current?.getBoundingClientRect();
-        const sheetVisible = modeRef.current !== 'browse' && modeRef.current !== 'search';
-        const bottomPad =
-          mobile && sheetVisible
-            ? Math.max(40, innerHeight - bounds.top + 24)
-            : peek?.height
-              ? innerHeight - peek.top + 24
-              : bottom?.height
-                ? innerHeight - bottom.top + 30
-                : 40;
-        m.setFitView(
-          markers.current,
-          reducedMotion(),
-          mobile ? [topBounds.bottom + 24, 34, bottomPad, 34] : [100, 40, 40, bounds.right + 40],
-          15,
-        );
-      }
+      if (fit.intent === cameraIntent.current && markers.current.length)
+        m.setFitView(markers.current, reducedMotion(), viewPadding(), 15);
     }
   }, [active, ready, snapshot, routeDay, filter, selected, mapRender, markFilter]);
   useEffect(() => {
@@ -923,7 +927,7 @@ export default function MapView({
   useEffect(() => {
     const seq = ++searchSeq.current;
     if (!active) return;
-    const searchKey = JSON.stringify([query, trip.destination, searchAttempt]);
+    const searchKey = JSON.stringify([query, searchArea, searchAttempt]);
     if (mode === 'search' && !composing && completedSearch.current === searchKey) return;
     completedSearch.current = null;
     setResults([]);
@@ -934,8 +938,8 @@ export default function MapView({
     setError('');
     const timer = setTimeout(async () => {
       const [search, suggest] = await Promise.allSettled([
-        searchPlaces(query.trim(), trip.destination),
-        suggestPlaces(query.trim(), trip.destination),
+        searchPlaces(query.trim(), searchArea),
+        suggestPlaces(query.trim(), searchArea),
       ]);
       if (seq !== searchSeq.current || !alive.current) return;
       completedSearch.current = searchKey;
@@ -965,8 +969,58 @@ export default function MapView({
       clearTimeout(timer);
       searchSeq.current++;
     };
-  }, [active, query, mode, trip.destination, composing, searchAttempt]);
-  function shiftCamera(p, allowInitialize = false) {
+  }, [active, query, mode, searchArea, composing, searchAttempt]);
+  // Space the panels cover at each edge: [top, bottom, left, right], the order AMap expects.
+  function viewPadding() {
+    const bounds = panel.current.getBoundingClientRect();
+    if (!window.matchMedia(MOBILE_MAP_QUERY).matches) return [100, 40, bounds.right + 40, 40];
+    const top = (topDock.current || panel.current).getBoundingClientRect().bottom + 24;
+    const bottom = document.querySelector('.bottom-nav')?.getBoundingClientRect();
+    const peek = peekBar.current?.getBoundingClientRect();
+    const sheetVisible = modeRef.current !== 'browse' && modeRef.current !== 'search';
+    return [
+      top,
+      sheetVisible
+        ? Math.max(40, innerHeight - bounds.top + 24)
+        : peek?.height
+          ? innerHeight - peek.top + 24
+          : bottom?.height
+            ? innerHeight - bottom.top + 30
+            : 40,
+      34,
+      34,
+    ];
+  }
+  function fitBounds([southWest, northEast], immediate) {
+    map.current?.setBounds(
+      new window.AMap.Bounds(southWest, northEast),
+      immediate,
+      viewPadding(),
+      CITY_ZOOM,
+    );
+  }
+  // From the middle of the canvas to the middle of the area the panels leave open.
+  function openAreaOffset() {
+    const r = panel.current?.getBoundingClientRect(),
+      canvasBounds = canvas.current?.getBoundingClientRect();
+    if (!r || !canvasBounds) return null;
+    if (!window.matchMedia(MOBILE_MAP_QUERY).matches)
+      return [(r.right - canvasBounds.left + 40) / 2, 0];
+    const topBounds = (topDock.current || r).getBoundingClientRect();
+    const sheetVisible =
+      modeRef.current !== 'browse' && modeRef.current !== 'search' && r.height > 0;
+    const viewport = window.visualViewport,
+      viewportBottom = (viewport?.offsetTop || 0) + (viewport?.height || innerHeight);
+    const navigation = document.querySelector('.bottom-nav')?.getBoundingClientRect();
+    const navTop = navigation?.height ? navigation.top : viewportBottom;
+    const peek = peekBar.current?.getBoundingClientRect();
+    const peekTop = peek?.height ? peek.top : Infinity;
+    const sheetTop = sheetVisible && r.top > topBounds.bottom + 48 ? r.top : Infinity;
+    const bottom = Math.min(viewportBottom, navTop, peekTop, sheetTop);
+    // Center the whole selected pin inside the open band between top bar and sheet.
+    return [0, (topBounds.bottom + bottom) / 2 - (canvasBounds.top + canvasBounds.height / 2) + 20];
+  }
+  function shiftCamera(p, allowInitialize = false, cityZoom = null) {
     if (!activeRef.current || !located(p)) return;
     if (!map.current) {
       if (allowInitialize)
@@ -989,28 +1043,10 @@ export default function MapView({
         cameraRequest.current !== request
       )
         return;
-      const r = panel.current?.getBoundingClientRect(),
-        canvasBounds = canvas.current?.getBoundingClientRect();
-      if (!r || !canvasBounds) return;
-      const zoom = Math.max(15, targetMap.getZoom());
-      let offsetX = 0,
-        offsetY = 0;
-      if (window.matchMedia(MOBILE_MAP_QUERY).matches) {
-        const topBounds = (topDock.current || r).getBoundingClientRect();
-        const sheetVisible =
-          modeRef.current !== 'browse' && modeRef.current !== 'search' && r.height > 0;
-        const viewport = window.visualViewport,
-          viewportBottom = (viewport?.offsetTop || 0) + (viewport?.height || innerHeight);
-        const navigation = document.querySelector('.bottom-nav')?.getBoundingClientRect();
-        const navTop = navigation?.height ? navigation.top : viewportBottom;
-        const peek = peekBar.current?.getBoundingClientRect();
-        const peekTop = peek?.height ? peek.top : Infinity;
-        const sheetTop = sheetVisible && r.top > topBounds.bottom + 48 ? r.top : Infinity;
-        const bottom = Math.min(viewportBottom, navTop, peekTop, sheetTop);
-        // Center the whole selected pin inside the open band between top bar and sheet.
-        offsetY =
-          (topBounds.bottom + bottom) / 2 - (canvasBounds.top + canvasBounds.height / 2) + 20;
-      } else offsetX = (r.right - canvasBounds.left + 40) / 2;
+      const offset = openAreaOffset();
+      if (!offset) return;
+      const [offsetX, offsetY] = offset;
+      const zoom = cityZoom ?? Math.max(15, targetMap.getZoom());
       const point = targetMap.lngLatToPixel([p.lng, p.lat], zoom);
       const center = targetMap.pixelToLngLat(
         new window.AMap.Pixel(point.x - offsetX, point.y - offsetY),
@@ -1019,6 +1055,67 @@ export default function MapView({
       targetMap.setZoomAndCenter(zoom, center, reducedMotion(), 360);
     }, 60);
   }
+
+  async function showCity(name) {
+    if (modeRef.current === 'detail') {
+      // These details would stay open for somewhere the map no longer shows.
+      setSelected(null);
+      setExpanded(false);
+      beginTask('browse');
+    } else {
+      // Other tasks go on, including a search that is still running.
+      cameraIntent.current++;
+      clearTimeout(cameraTimer.current);
+      map.current?.stopMove?.();
+      setError('');
+    }
+    const intent = cameraIntent.current;
+    setChosenCity(name);
+    // A move that was still under way may end only now, so being somewhere else does not undo
+    // the choice until the map has had time to reach the city.
+    cityApproach.current = performance.now() + 1500;
+    const outcomes = await eachCity(name ? [name] : cities, (target) => locateCity(target));
+    if (!alive.current || !map.current || intent !== cameraIntent.current) return;
+    cityApproach.current = performance.now() + 1500;
+    const places = outcomes.map(({ value }) => value).filter(located);
+    if (places.length > 1) fitBounds(cityBounds(places), reducedMotion());
+    else if (places.length) shiftCamera(places[0], false, CITY_ZOOM);
+    else
+      setError(
+        outcomes.find(({ error: reason }) => reason)?.error.message ||
+          `地图上没有找到${name || '这些城市'}，请检查目的地名称`,
+      );
+  }
+  // Once the map looks elsewhere, the city no longer describes the view or the search area.
+  function leaveCity() {
+    const m = map.current,
+      offset = city && m && openAreaOffset();
+    if (!offset) return;
+    const zoom = m.getZoom(),
+      point = m.lngLatToPixel(m.getCenter(), zoom);
+    const middle = m.pixelToLngLat(
+      new window.AMap.Pixel(point.x + offset[0], point.y + offset[1]),
+      zoom,
+    );
+    const placed = cities.map((name) => ({ ...locatedCity(name), name }));
+    if (staysInCity(city, { cities: placed, center: [middle.lng, middle.lat], zoom }))
+      cityApproach.current = 0;
+    else {
+      const remaining = cityApproach.current - performance.now();
+      clearTimeout(cityTimer.current);
+      if (remaining > 0) cityTimer.current = setTimeout(() => leaveCityRef.current(), remaining);
+      else setChosenCity('');
+    }
+  }
+
+  // A city restored with the last viewport has no known position yet.
+  useEffect(() => {
+    if (!ready || !city || locatedCity(city)) return;
+    locateCity(city).then(
+      () => alive.current && leaveCityRef.current(),
+      () => {},
+    );
+  }, [ready]);
 
   function beginTask(nextMode) {
     selectionSeq.current++;
@@ -1437,7 +1534,7 @@ export default function MapView({
   return (
     <section
       ref={mapRoot}
-      className={`journey-map ${active && mode === 'search' ? 'map-searching' : ''} ${active && keyboardOpen ? 'map-keyboard-open' : ''} ${mapError ? 'map-unavailable' : ''} ${isMobile && hasSheet ? 'map-has-sheet' : ''}`}
+      className={`journey-map ${active && mode === 'search' ? 'map-searching' : ''} ${active && keyboardOpen ? 'map-keyboard-open' : ''} ${mapError ? 'map-unavailable' : ''} ${isMobile && hasSheet ? 'map-has-sheet' : ''} ${showCities ? 'has-cities' : ''}`}
       aria-label="地图与共享收藏"
       aria-hidden={!active}
       inert={!active}
@@ -1713,6 +1810,14 @@ export default function MapView({
                 </button>
               )}
             </div>
+          )}
+          {showCities && (
+            <MapCitySwitch
+              cities={cities}
+              value={city}
+              disabled={cameraLoading}
+              onChange={showCity}
+            />
           )}
           {!hasSheet && !guideDismissed && activities.length === 0 && favorites.length === 0 && (
             <div className="map-first-guide">

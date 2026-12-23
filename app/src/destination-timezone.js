@@ -1,4 +1,5 @@
 import destinationTimezones from '../../shared/destination-timezones.json' with { type: 'json' };
+import { splitDestinations } from './destinations.js';
 
 // AMap's six-digit domestic administrative code identifies the destination's civil time.
 // Mainland China uses Beijing time, including destinations in Xinjiang.
@@ -90,4 +91,11 @@ export function knownDestinationTimezone(query) {
   if (parts.length < 2) return null;
   const first = singleDestinationTimezone(parts[0]);
   return first && parts.every((part) => singleDestinationTimezone(part) === first) ? first : null;
+}
+// A trip keeps one timezone. When its cities differ, or one is unknown, the first stop decides.
+export function knownTripTimezone(destination) {
+  return (
+    knownDestinationTimezone(destination) ||
+    knownDestinationTimezone(splitDestinations(destination)[0] || '')
+  );
 }

@@ -640,6 +640,13 @@
     top: calc(222px + env(safe-area-inset-top));
     bottom: auto;
   }
+  /* The city row makes the dock 48px taller. */
+  body:has(.app-shell.map-nav-hidden .has-cities) :is(.global-notice, .action-notice) {
+    top: calc(206px + env(safe-area-inset-top));
+  }
+  body:has(.app-shell.map-nav-hidden .has-cities) .global-notice ~ .action-notice {
+    top: calc(270px + env(safe-area-inset-top));
+  }
   .journey-map:is(.map-searching, .map-keyboard-open) .amap-logo {
     bottom: calc(
       100dvh - var(--visual-height, 100dvh) + 28px + env(safe-area-inset-bottom)
@@ -703,6 +710,40 @@
 }
 .map-route-compact-label {
   display: none;
+}
+/* Cities of one trip, only when there is more than one. */
+.journey-map .map-city-switch {
+  flex: 0 0 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.journey-map .map-city-switch::-webkit-scrollbar {
+  display: none;
+}
+.map-city-track {
+  display: flex;
+  gap: 4px;
+  width: max-content;
+}
+.journey-map .map-city-track > button {
+  flex: 0 0 auto;
+  max-width: 168px;
+  min-width: 48px;
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: var(--fs-meta);
+  outline-offset: -3px;
+}
+.journey-map .map-city-track > button[aria-pressed='true'] {
+  color: var(--accent);
+  font-weight: 550;
+}
+.map-city-track > button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .map-first-guide {
   display: flex;
@@ -895,10 +936,10 @@
   .journey-map .map-panel.mode-search {
     left: 12px;
     right: 12px;
-    top: calc(var(--map-controls-top) + 52px);
+    top: calc(var(--map-controls-top) + 52px + var(--map-city-row, 0px));
     bottom: auto;
     max-height: calc(
-      var(--visual-height, 100dvh) - var(--map-controls-top) - 52px -
+      var(--visual-height, 100dvh) - var(--map-controls-top) - 52px - var(--map-city-row, 0px) -
         var(--map-footer-reserve, 96px)
     );
   }
@@ -1042,6 +1083,28 @@
   .map-filter-toggle.has-filter::after {
     top: 6px;
     right: 6px;
+  }
+  /* 40px bar plus the 8px gap of the dock. */
+  .journey-map.has-cities {
+    --map-city-row: 48px;
+  }
+  .journey-map .map-city-switch {
+    align-self: flex-start;
+    max-width: 100%;
+    height: 40px;
+    border-radius: var(--radius-pill);
+    background: linear-gradient(135deg, var(--optical-sheen), transparent 65%), var(--glass);
+    border: 1px solid var(--optical-edge);
+    box-shadow: var(--card-shadow);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .map-city-track {
+    padding: 0 3px;
+  }
+  .journey-map .map-city-track > button,
+  .map-city-track > .selection-indicator {
+    border-radius: var(--radius-pill);
   }
   .journey-map .map-first-guide {
     border-radius: var(--radius-md);

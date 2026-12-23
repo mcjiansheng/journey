@@ -61,7 +61,8 @@ for(const width of [390,1440])test(`all locations show activities and favorites,
  expect(await page.locator('.route-marker .marker-graphic').allTextContents()).toEqual(['1','2','1']);
  const fit=await page.evaluate(()=>window.__layerFits);expect(fit).toHaveLength(1);expect(fit[0].positions).toHaveLength(4);expect(fit[0].maxZoom).toBe(15);
  const geometry=await page.locator('.map-panel').boundingBox();
- expect(fit[0].padding[width<=760?0:3]).toBeGreaterThan(width<=760?geometry.y+geometry.height:geometry.x+geometry.width);
+ // AMap reads the padding as top, bottom, left, right: the desktop panel covers the left edge.
+ expect(fit[0].padding[width<=760?0:2]).toBeGreaterThan(width<=760?geometry.y+geometry.height:geometry.x+geometry.width);
  const filter=page.getByRole('button',{name:'筛选地点',exact:true});await filter.click();
  await page.locator('fieldset').filter({has:page.getByText('显示',{exact:true})}).getByRole('button',{name:'收藏',exact:true}).click();
  await page.locator('.map-panel').getByRole('button',{name:'完成',exact:true}).click();

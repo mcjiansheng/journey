@@ -17,10 +17,12 @@ import { dateAdd, dateRangeDays } from '../domain.js';
 import { resolveDestinationTimezone } from '../amap.js';
 import {
   knownDestinationTimezone,
+  knownTripTimezone,
   migrateTimezoneChoice,
   validTimezone,
   timezoneLabel,
 } from '../destination-timezone.js';
+import { MAX_CITIES, splitDestinations, tooManyDestinations } from '../destinations.js';
 import TeamModePicker from './TeamModePicker.jsx';
 import './entry.css';
 export { default as Login } from './Login.jsx';
@@ -62,8 +64,9 @@ export function CreateTrip({ journey: j, onClose }) {
   };
   const destination = form.destination.trim(),
     automatic = form.timezoneChoice === 'destination';
+  const cities = splitDestinations(destination);
   const destinationTimezone =
-    knownDestinationTimezone(destination) ||
+    knownTripTimezone(destination) ||
     (lookup.destination === destination && lookup.status === 'ready' ? lookup.timezone : null);
   const timezone = automatic ? destinationTimezone || localZone : form.timezoneChoice;
   const reference = useMemo(
@@ -99,7 +102,7 @@ export function CreateTrip({ journey: j, onClose }) {
   useEffect(() => {
     const sequence = ++lookupSequence.current,
       controller = new AbortController();
-    if (!automatic || knownDestinationTimezone(destination)) return () => controller.abort();
+    if (!automatic || knownTripTimezone(destination)) return () => controller.abort();
     if (!destination) {
       setLookup({ destination: '', status: 'idle', timezone: null, error: '' });
       return () => controller.abort();
@@ -127,8 +130,17 @@ export function CreateTrip({ journey: j, onClose }) {
     ? `目的地当地 · ${timezoneLabel(destinationTimezone, reference)}`
     : `当地时区 · ${timezoneLabel(localZone, reference)}`;
   const nameError = nameTouched && !form.name.trim() ? '请填写旅程名称（不能仅为空格）' : '';
-  const destinationError =
-    destinationTouched && !destination ? '请填写目的地城市或地区（例如南京）' : '';
+  const destinationError = tooManyDestinations(destination)
+    ? `最多填写 ${MAX_CITIES} 个城市`
+    : destinationTouched && !destination
+      ? '请填写目的地城市或地区（例如南京）'
+      : '';
+  const timezoneHelp =
+    automatic && !destinationTimezone
+      ? `时区：${timezoneLabel(timezone, reference)}，可在旅程管理中修改。`
+      : automatic && cities.length > 1 && !knownDestinationTimezone(destination)
+        ? `时区按第一站${cities[0]}：${timezoneLabel(timezone, reference)}`
+        : timezoneLabel(timezone, reference);
   return (
     <Modal title="开始一段新旅程" initialFocus="input" onClose={onClose}>
       <form
@@ -142,7 +154,7 @@ export function CreateTrip({ journey: j, onClose }) {
               nameInput.current?.focus();
               return;
             }
-            if (!destination) {
+            if (!destination || tooManyDestinations(destination)) {
               destinationInput.current?.focus();
               return;
             }
@@ -187,11 +199,7 @@ export function CreateTrip({ journey: j, onClose }) {
         <Field
           label="目的地"
           error={destinationError}
-          help={
-            automatic && !destinationTimezone
-              ? `时区：${timezoneLabel(timezone, reference)}，可在旅程管理中修改。`
-              : timezoneLabel(timezone, reference)
-          }
+          help={cities.length > 1 ? `${cities.length} 个城市 · ${timezoneHelp}` : timezoneHelp}
         >
           <input
             ref={destinationInput}
@@ -202,7 +210,7 @@ export function CreateTrip({ journey: j, onClose }) {
             onBlur={() => {
               if (form.destination) setDestinationTouched(true);
             }}
-            placeholder="城市或地区，例如南京"
+            placeholder="例如南京，多个城市用顿号分隔"
           />
         </Field>
         <div className="form-grid create-trip-dates">

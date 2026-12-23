@@ -1,6 +1,13 @@
 import AMapLoader from '@amap/amap-jsapi-loader';
 import { api } from './sync';
-import { knownDestinationTimezone, timezoneFromGeocodes } from './destination-timezone.js';
+import { knownTripTimezone, timezoneFromGeocodes } from './destination-timezone.js';
+import {
+  splitDestinations,
+  eachCity,
+  mergeCityPlaces,
+  addressWithCity,
+  transitPlan,
+} from './destinations.js';
 import { normalizePlaceInformation } from './place-information.js';
 
 let promise;
@@ -105,15 +112,48 @@ const searchCity = (city) => {
   if (!value || value === '全国') return '';
   return /[\u4e00-\u9fff]|^\d{3,6}$/.test(value) ? value : '';
 };
+// AMap takes one city per search.
+const searchCities = (destination) =>
+  splitDestinations(destination).map(searchCity).filter(Boolean);
 const isCityLookupError = (error) =>
   /ABROAD|INVALID|ENGINE_RESPONSE_DATA_ERROR/i.test(str(error?.info));
-export async function searchPlaces(query, city = '') {
+// Several cities mean a burst of requests. When AMap refuses one for exceeding its per-second
+// limit, the same request works a moment later.
+async function withinLimit(request) {
+  try {
+    return await request();
+  } catch (error) {
+    if (!/QPS|TOO_FREQUENT/i.test(str(error?.info))) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return request();
+  }
+}
+export async function searchPlaces(query, destination = '') {
   const text = str(query).trim();
   if (!text) return [];
   const AMap = await loadAmap();
-  const targetCity = searchCity(city);
-  const run = (c) =>
-    call(new AMap.PlaceSearch({ city: c, pageSize: 20, extensions: 'base' }), 'search', [text]);
+  const cities = searchCities(destination);
+  const run = (c, options) =>
+    call(
+      new AMap.PlaceSearch({ city: c, pageSize: 20, extensions: 'base', ...options }),
+      'search',
+      [text],
+    );
+  if (cities.length > 1) {
+    // Only the detailed answer says which city a place is in.
+    const outcomes = await eachCity(cities, (c) =>
+      withinLimit(() => run(c, { pageSize: 10, extensions: 'all' })),
+    );
+    const answered = outcomes.filter((outcome) => !outcome.error);
+    if (answered.length)
+      return mergeCityPlaces(
+        answered.map(({ value }) => value?.poiList?.pois || []),
+        text,
+      ).map((poi) => normalizePlace({ ...poi, address: addressWithCity(poi) }));
+    const failure = outcomes.find(({ error }) => !isCityLookupError(error));
+    if (failure) throw failure.error;
+  }
+  const targetCity = cities.length === 1 ? cities[0] : '';
   let result;
   try {
     result = await run(targetCity);
@@ -123,11 +163,14 @@ export async function searchPlaces(query, city = '') {
   }
   return result?.poiList?.pois?.map(normalizePlace) || [];
 }
-export async function suggestPlaces(query, city = '') {
+export async function suggestPlaces(query, destination = '') {
   const text = str(query).trim();
   if (!text) return [];
+  const cities = searchCities(destination);
+  // Without a city AMap suggests places nationwide; the merged search already covers these cities.
+  if (cities.length > 1) return [];
   const AMap = await loadAmap();
-  const targetCity = searchCity(city);
+  const targetCity = cities[0] || '';
   const run = (c) => call(new AMap.AutoComplete({ city: c }), 'search', [text]);
   let result;
   try {
@@ -187,10 +230,20 @@ export async function geocode(address, city = '', { signal } = {}) {
   const p = result?.geocodes?.[0];
   return p ? normalizePlace({ ...p, name: address, address: p.formattedAddress }) : null;
 }
+const cityPlaces = new Map();
+export const locatedCity = (name) => cityPlaces.get(name) || null;
+// Cities do not move, so a position found once is reused until the page reloads.
+export async function locateCity(name, { signal } = {}) {
+  if (cityPlaces.has(name)) return cityPlaces.get(name);
+  const place = await withinLimit(() => geocode(name, '', { signal }));
+  if (Number.isFinite(place?.lng) && Number.isFinite(place?.lat)) cityPlaces.set(name, place);
+  return place;
+}
 export async function resolveDestinationTimezone(destination, { signal } = {}) {
-  const known = knownDestinationTimezone(destination);
+  const known = knownTripTimezone(destination);
   if (known) return known;
-  const result = await geocodeResponse(destination, '', { signal });
+  const first = splitDestinations(destination)[0] || destination;
+  const result = await geocodeResponse(first, '', { signal });
   const timezone = timezoneFromGeocodes(result?.geocodes);
   if (!timezone) throw new Error('未能确定目的地时区');
   return timezone;
@@ -212,7 +265,36 @@ export async function reverseGeocode(lng, lat) {
     coordSystem: 'GCJ-02',
   };
 }
-export async function estimateRoute(from, to, mode = 'walking', city = '') {
+async function cityCodeAt({ lng, lat }) {
+  const AMap = await loadAmap();
+  const geocoder = new AMap.Geocoder({ extensions: 'base' });
+  const result = await call(geocoder, 'getAddress', [[lng, lat]]);
+  const code = str(result?.regeocode?.addressComponent?.citycode);
+  if (!code) throw new Error('未能确定地点所在的城市，可自行填写通勤时间');
+  return code;
+}
+// In a trip with several cities the two places decide which cities the ride connects. The SDK
+// turns the arrival city into a number (“021” becomes 21), so this asks our proxy directly.
+async function transitBetween(from, to) {
+  const city = await cityCodeAt(from),
+    cityd = await cityCodeAt(to);
+  const point = ({ lng, lat }) => `${lng.toFixed(6)},${lat.toFixed(6)}`;
+  const answer = await api(
+    `/_AMapService/v3/direction/transit/integrated?${new URLSearchParams({
+      origin: point(from),
+      destination: point(to),
+      city,
+      cityd,
+      extensions: 'base',
+      s: 'rsv3',
+    })}`,
+  );
+  if (answer?.status !== '1') throw new Error('地图查询未完成，请重试');
+  const route = transitPlan(answer);
+  if (!route) throw new Error('未找到可用路线，可自行填写通勤时间');
+  return route;
+}
+export async function estimateRoute(from, to, mode = 'walking', destination = '') {
   if (![from?.lng, from?.lat, to?.lng, to?.lat].every(Number.isFinite))
     throw new Error('请先为两处地点选择地图位置');
   const AMap = await loadAmap();
@@ -223,7 +305,9 @@ export async function estimateRoute(from, to, mode = 'walking', city = '') {
     transit: AMap.Transfer,
   }[mode];
   if (!Service) throw new Error('请选择交通方式');
+  const [city, ...otherCities] = splitDestinations(destination);
   if (mode === 'transit' && !city) throw new Error('请先填写旅程目的地，以查询公交路线');
+  if (mode === 'transit' && otherCities.length) return transitBetween(from, to);
   const service = new Service({ ...(mode === 'transit' ? { city } : {}), extensions: 'base' });
   const result = await call(service, 'search', [
     [from.lng, from.lat],

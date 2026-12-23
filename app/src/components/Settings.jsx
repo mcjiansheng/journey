@@ -15,6 +15,7 @@ import { ObjectActions } from './Itinerary.jsx';
 import { dateAdd } from '../domain.js';
 import './trip-settings.css';
 import { knownDestinationTimezone, timezoneLabel } from '../destination-timezone.js';
+import { MAX_CITIES, splitDestinations, tooManyDestinations } from '../destinations.js';
 import { supportsNativeSwitch } from '../feedback.js';
 import { TeamModeSetting } from './TeamModePicker.jsx';
 export { applyAppearance } from '../appearance.js';
@@ -339,6 +340,7 @@ export default function Settings({ journey: j, onTeam, onDeleted, onDates, onPer
     ...new Set(
       [
         knownDestinationTimezone(trip.destination || ''),
+        ...splitDestinations(trip.destination).map(knownDestinationTimezone),
         Intl.DateTimeFormat().resolvedOptions().timeZone,
         trip.timezone,
       ].filter(Boolean),
@@ -401,12 +403,19 @@ export default function Settings({ journey: j, onTeam, onDeleted, onDates, onPer
           />
         </label>
         <label className="settings-link trip-inline-setting">
-          <span>目的地</span>
+          <span>
+            目的地
+            <small className="trip-setting-help">多个城市用顿号分隔</small>
+          </span>
           <input
             aria-label="目的地"
             value={destination}
             onChange={(e) => setDestination(e.target.value)}
-            onBlur={() => patch('destination', destination)}
+            onBlur={() => {
+              if (tooManyDestinations(destination))
+                setError(`目的地最多填写 ${MAX_CITIES} 个城市。`);
+              else patch('destination', destination);
+            }}
           />
         </label>
         <button className="settings-link" onClick={() => setTimezoneOpen(true)}>

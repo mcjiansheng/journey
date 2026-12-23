@@ -2,7 +2,6 @@
   gap: 16px;
 }
 .trip-inline-setting input {
-  width: min(65%, 420px);
   min-height: 40px;
   padding: 8px 10px;
   text-align: right;
@@ -10,6 +9,11 @@
   border-radius: var(--radius-sm);
   background: var(--control-surface);
   box-shadow: none;
+}
+/* Two classes here and below: general input and row rules in styles.css load later, and a
+   full-width input squeezed the labels onto two lines. */
+.settings-link.trip-inline-setting input {
+  width: min(65%, 420px);
 }
 /* An editable field should look editable (MOB-017). */
 .trip-inline-setting input:focus {
@@ -22,12 +26,12 @@
   }
 }
 @media (max-width: 760px) {
-  .trip-inline-setting {
+  .settings-link.trip-inline-setting {
     flex-direction: column;
     align-items: stretch;
     gap: 6px;
   }
-  .trip-inline-setting input {
+  .settings-link.trip-inline-setting input {
     width: 100%;
     text-align: left;
   }

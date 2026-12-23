@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {destinationKey,validCenter,planMapCamera,resolveMapCamera,cameraContext,currentCityFromAmap} from '../src/map-camera.js';
+import {destinationKey,validCenter,planMapCamera,resolveMapCamera,cameraContext,currentCityFromAmap,staysInCity,cityBounds} from '../src/map-camera.js';
 const nanjing={name:'南京',lng:118.7969,lat:32.0603};
 const hangzhou={name:'杭州',lng:120.1551,lat:30.2741};
 const beijing=[116.4074,39.9042];
@@ -73,4 +73,42 @@ test('geocoding failures fall back to the user current city and retry destinatio
   const zero=currentCityFromAmap({getConfig:()=>({defaultLocation:invalid})});
   assert.equal(zero.name,'当前城市');assert.equal(zero.lng,116.397128);assert.equal(zero.lat,39.916527);
  }
+});
+const changzhou={name:'常州',lng:119.9742,lat:31.8112},shanghai={name:'上海',lng:121.4737,lat:31.2304};
+const cityLookup=async name=>({南京:nanjing,常州:changzhou,上海:shanghai})[name]||null;
+test('several cities are looked up one by one and the first view covers all of them',async()=>{
+ const queried=[],plan=planMapCamera({destination:'南京、常州、上海'});
+ const camera=await resolveMapCamera(plan,async name=>{queried.push(name);return cityLookup(name)});
+ assert.deepEqual(queried,['南京','常州','上海']);
+ assert.deepEqual(camera.bounds,cityBounds([nanjing,changzhou,shanghai]));
+ const [[west,south],[east,north]]=camera.bounds;
+ for(const city of [nanjing,changzhou,shanghai])assert.ok(city.lng>west&&city.lng<east&&city.lat>south&&city.lat<north);
+ assert.ok(camera.center[0]>nanjing.lng&&camera.center[0]<shanghai.lng);assert.ok(camera.zoom<12&&camera.zoom>=3);
+ assert.equal(cameraContext(camera).cameraDestination,'南京、常州、上海');
+});
+test('cities that cannot be found leave the others on the map',async()=>{
+ const partial=await resolveMapCamera(planMapCamera({destination:'南京、没有这座城、上海'}),async name=>{if(name==='没有这座城')throw new Error('地图查询未完成');return cityLookup(name)});
+ assert.deepEqual(partial.bounds,cityBounds([nanjing,shanghai]));
+ const single=await resolveMapCamera(planMapCamera({destination:'没有这座城、上海'}),cityLookup);
+ assert.deepEqual(single.center,[shanghai.lng,shanghai.lat]);assert.equal(single.zoom,12);assert.equal(single.bounds,undefined);
+ const none=await resolveMapCamera(planMapCamera({destination:'甲地、乙地'}),cityLookup,undefined,()=>hangzhou);
+ assert.equal(none.source,'current-city');assert.deepEqual(none.center,[hangzhou.lng,hangzhou.lat]);
+});
+test('a chosen city holds while the map shows it and ends when the map moves elsewhere',()=>{
+ const cities=[nanjing,changzhou,shanghai],stays=(center,zoom=12)=>staysInCity('常州',{cities,center,zoom});
+ assert.equal(stays([changzhou.lng,changzhou.lat]),true);
+ assert.equal(stays([120.0021,31.8263],15),true);
+ assert.equal(stays([shanghai.lng,shanghai.lat]),false);assert.equal(stays([116.4074,39.9042]),false);
+ assert.equal(stays([changzhou.lng,changzhou.lat],7),false);
+ const zhuhai={name:'珠海',lng:113.5767,lat:22.2707},macau={name:'澳门',lng:113.5439,lat:22.1987};
+ assert.equal(staysInCity('珠海',{cities:[zhuhai,macau],center:[macau.lng,macau.lat],zoom:13}),false);
+ assert.equal(staysInCity('珠海',{cities:[zhuhai,macau],center:[zhuhai.lng,zhuhai.lat],zoom:13}),true);
+ assert.equal(staysInCity('常州',{cities:[nanjing,{name:'常州'}],center:[shanghai.lng,shanghai.lat],zoom:12}),true);
+});
+test('unanswered lookups do not hold back the map once a single lookup would have timed out',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const pending=resolveMapCamera(planMapCamera({destination:'南京、常州、上海、苏州'}),name=>name==='南京'?cityLookup(name):new Promise(()=>{}));
+ for(let i=0;i<10;i++)await Promise.resolve();
+ t.mock.timers.tick(15000);const camera=await pending;
+ assert.equal(camera.source,'destination');assert.deepEqual(camera.center,[nanjing.lng,nanjing.lat]);
 });
