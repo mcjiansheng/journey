@@ -1,7 +1,13 @@
-from common import *
+﻿from common import *
 from preview import sheet
 p=next(Path('delivery').glob('*.mp4'))
-sheet(lambda t:source(str(p),t),[.8,6.5,12,16.8,21.6,25.5,31.5,36.9,40.5,45.83,49.6,51.9,52.5,54.6,56.4,61.2,65.7,71.8,75.7,78.6,83,86.8,90.1,92.7,96,100.2,107.6,112.6,115.4,119.6],'edit/verified.jpg',5,362)
+sheet(lambda t:source(str(p),t),[
+ .8,6.5,12.0,16.0,21.8,26.2,31.0,
+ 33.2,35.5,37.6,42.8,46.2,48.5,50.35,
+ 53.0,56.5,61.5,66.0,69.0,71.2,74.0,
+ 78.2,82.0,85.8,87.6,89.5,93.2,96.5,
+ 100.5,114.8
+],'edit/verified.jpg',5,362)
 def cover():
  im=movie('bridge',1.2)
  im=fit(im,1920,1080,0,.32,1.19)

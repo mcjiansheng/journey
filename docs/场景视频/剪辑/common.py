@@ -1,4 +1,4 @@
-import sys,os,glob,math,subprocess as sp,json
+﻿import sys,os,glob,math,shutil,subprocess as sp,json
 from pathlib import Path
 sys.path.insert(0,'lib')
 from PIL import Image,ImageFont,ImageDraw,ImageFilter,ImageOps,ImageEnhance
@@ -7,8 +7,11 @@ from functools import lru_cache
 cv2.setNumThreads(2)
 W,H=1920,1080
 FPS=24
-PF=glob.glob('/System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/PingFang.ttc')[0]
-ST='/System/Library/Fonts/Supplemental/Songti.ttc'
+FFMPEG=os.environ.get('FFMPEG') or shutil.which('ffmpeg') or 'ffmpeg'
+_pf=glob.glob('/System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/PingFang.ttc')
+PF=_pf[0] if _pf else r'C:\Windows\Fonts\NotoSansSC-VF.ttf'
+ST='/System/Library/Fonts/Supplemental/Songti.ttc' if os.path.exists('/System/Library/Fonts/Supplemental/Songti.ttc') else r'C:\Windows\Fonts\NotoSerifSC-VF.ttf'
+_USE_VF=PF.endswith('-VF.ttf')
 ink='#172e35'; green='#255f50'; gold='#d59330'; ivory='#fffdf6'
 def clamp(t):return min(1,max(0,t))
 def lin(t,a,b):return clamp((t-a)/(b-a))
@@ -19,6 +22,11 @@ def mix(a,b,u):return a+(b-a)*u
 def plane(w=W,h=H,c=(0,0,0,0)):return Image.new('RGBA',(int(w),int(h)),c)
 @lru_cache(500)
 def font(size,b=0):
+ if _USE_VF:
+  f=ImageFont.truetype(ST if b==3 else PF,int(size))
+  try:f.set_variation_by_axes([{0:400,1:500,2:650,3:650}[b]])
+  except Exception:pass
+  return f
  return ImageFont.truetype(ST if b==3 else PF,int(size),index={0:3,1:7,2:11,3:0}[b])
 @lru_cache(900)
 def letters(s,size,col,b,stroke):
@@ -63,7 +71,7 @@ def avatar(a,d):
 names={'林':'小林','周':'小周','乐':'阿乐'}
 videos={}
 def source(name,t):
- path='h3/'+name+'.mp4' if '/' not in name else name
+ path='h3/'+name+'.mp4' if ('/' not in name and '\\' not in name) else name
  if path not in videos: videos[path]=[cv2.VideoCapture(path),-100,None]
  val=videos[path];cap=val[0];n=max(0,min(round(t*cap.get(5)),int(cap.get(7))-1))
  if val[1]!=n:
